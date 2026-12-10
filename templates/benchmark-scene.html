@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=__WIDTH__, initial-scale=1">
+<title>__SCENE_ID__</title>
+<!-- CVP scene seed. Edit freely: replace colours/fonts/copy with your spec's style.
+     Size tokens __WIDTH__/__HEIGHT__ are substituted by `vdriver init` from
+     pipeline.json, and type/padding scale from __WIDTH__ so vertical (1080x1920)
+     and small sizes render correctly. All motion is JS-driven from
+     window.__frameTime so re-runs are byte-identical. Finite CSS animations are
+     pinned by capture.js and allowed; INFINITE CSS animations are banned (see
+     references/determinism.md) — drive ambient motion from __frameTime instead. -->
+<style>
+:root { --accent: #00d4a8; --ink: #f4f6fa; --muted: #97a2b7; --bg: #0a0c11; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: __WIDTH__px; height: __HEIGHT__px; overflow: hidden; background: var(--bg); color: var(--ink);
+  font-family: "Inter", "Lato", "DejaVu Sans", sans-serif; }
+.stage { position: absolute; inset: 0; padding: calc(__WIDTH__px * 0.0625) calc(__WIDTH__px * 0.073); display: flex; flex-direction: column; justify-content: center; }
+.label { font-family: "DejaVu Sans Mono", monospace; font-size: calc(__WIDTH__px * 0.0125); letter-spacing: .2em; color: var(--accent);
+  text-transform: uppercase; margin-bottom: calc(__WIDTH__px * 0.0125); }
+h1 { font-size: calc(__WIDTH__px * 0.056); font-weight: 800; line-height: 1.05; letter-spacing: -.04em; }
+p { font-size: calc(__WIDTH__px * 0.0188); color: var(--muted); line-height: 1.5; max-width: calc(__WIDTH__px * 0.73); margin-top: calc(__WIDTH__px * 0.015); }
+.footer { position: absolute; bottom: calc(__WIDTH__px * 0.023); left: calc(__WIDTH__px * 0.073); right: calc(__WIDTH__px * 0.073); border-top: 1px solid rgba(255,255,255,.13);
+  padding-top: calc(__WIDTH__px * 0.010); display: flex; justify-content: space-between; font-family: "DejaVu Sans Mono", monospace;
+  font-size: calc(__WIDTH__px * 0.010); color: #66748c; letter-spacing: .1em; }
+</style></head><body>
+<div class="stage">
+  <div class="label" data-anim="0.1">__SCENE_ID__</div>
+  <h1 data-anim="0.4">Your scene title</h1>
+  <p data-anim="0.8">Replace this text. All motion comes from <code>window.__frameTime</code> in JS,
+     so every re-run hashes identically.</p>
+</div>
+<div class="footer" data-anim="1.1"><span>CVP SCENE TEMPLATE</span><span>__SCENE_ID__</span></div>
+<script>
+window.__frameTime = window.__frameTime || 0;
+function ease(k) { return 1 - Math.pow(1 - k, 3); }
+function clamp(x) { return Math.max(0, Math.min(1, x)); }
+window.__renderFrame = function () {
+  var t = window.__frameTime;
+  document.querySelectorAll('[data-anim]').forEach(function (el) {
+    var k = clamp((t - Number(el.dataset.anim)) / 0.8);
+    var e = ease(k);
+    el.style.opacity = String(e);
+    el.style.transform = 'translateY(' + ((1 - e) * 40).toFixed(2) + 'px)';
+  });
+  document.querySelectorAll('[data-count]').forEach(function (el) {
+    var target = Number(el.dataset.count || 0);
+    var delay = Number(el.dataset.delay || 0);
+    var sec = Number(el.dataset.seconds || 1.5);
+    el.textContent = String(Math.round(target * ease(clamp((t - delay) / sec))));
+  });
+};
+window.addEventListener('load', window.__renderFrame);
+</script></body></html>

@@ -1,0 +1,19 @@
+{
+  "name": "cvp",
+  "version": "0.1.0",
+  "description": "CVP — fast, spec-driven YouTube video maker for AI agents (new project, salvaged best parts of the previous tool).",
+  "license": "MIT",
+  "author": "jjjardev",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "selftest": "python3 cvp.py selftest",
+    "test": "python3 -m unittest discover -s tests",
+    "benchmark": "python3 cvp.py benchmark"
+  },
+  "dependencies": {
+    "puppeteer-core": "^25.19.0"
+  }
+}

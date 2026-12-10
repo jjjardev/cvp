@@ -1,0 +1,7 @@
+{
+  "width": 1280, "height": 720, "fps": 24, "seconds": 6,
+  "output": "tiny.mp4",
+  "assets": [{"id": "00_intro", "seconds": 6}, {"id": "01_fact", "seconds": 10}],
+  "audio": {"narration": true, "target_lufs": -14},
+  "deliverables": {"thumbnail": "thumbnail.png", "metadata": "metadata.md", "required": true}
+}

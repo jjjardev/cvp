@@ -1,0 +1,10 @@
+{
+  "concat": "0.2.12",
+  "name": "tiny-project",
+  "video": {
+    "width": 1280,
+    "height": 720,
+    "rateNum": 24,
+    "rateDen": 1
+  }
+}

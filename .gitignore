@@ -1,0 +1,17 @@
+node_modules/
+__pycache__/
+*.pyc
+# build outputs (regenerable from spec folders)
+**/build/
+**/frames/
+**/videos/
+**/*.mp4
+**/*.mov
+# research vaults (per-topic, regenerable)
+research/vaults/
+**/vault.db
+# secrets
+.env
+.env.*
+*.pem
+*.key

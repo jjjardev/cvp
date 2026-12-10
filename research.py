@@ -1,0 +1,329 @@
+"""CVP research module — HoardCore patterns, reimplemented fresh (no dependency).
+
+Per-topic SQLite vault (FTS5), DISCOVER -> INGEST -> RECALL -> EMIT loop with
+depth presets, memory-first gate, and [V#N] provenance audit for scripts.
+Stdlib only. See spec/spec.md §2.5-2.7, §3.1-3.2 (decisions D16, D29-D33, D49-D50).
+"""
+import hashlib
+import html as html_lib
+import re
+import sqlite3
+import time
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+from pathlib import Path
+
+PRESETS = {
+    # runtime class -> (max passes, min distinct sources total, min sources/front)
+    "short": (3, 5, 2),
+    "standard": (6, 8, 2),
+    "deep": (10, 15, 2),
+}
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139 Safari/537.36"
+
+
+def preset_for_runtime(runtime_seconds, deep=False):
+    if deep or runtime_seconds > 360:
+        return "deep"
+    if runtime_seconds >= 120:
+        return "standard"
+    return "short"
+
+
+# ---------------------------------------------------------------- vault
+class Vault:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(str(self.path))
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS sources(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                url TEXT UNIQUE NOT NULL, title TEXT DEFAULT '', fetched_at REAL);
+            CREATE TABLE IF NOT EXISTS chunks(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_id INTEGER NOT NULL REFERENCES sources(id), text TEXT NOT NULL);
+            CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, content='chunks', content_rowid='id');
+            CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+                INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+            END;
+        """)
+        self.db.commit()
+
+    def close(self):
+        self.db.close()
+
+    def add_source(self, url, title, texts):
+        row = self.db.execute("SELECT id FROM sources WHERE url=?", (url,)).fetchone()
+        if row:
+            sid = row["id"]
+            self.db.execute("DELETE FROM chunks WHERE source_id=?", (sid,))
+        else:
+            cur = self.db.execute("INSERT INTO sources(url,title,fetched_at) VALUES(?,?,?)",
+                                  (url, title or "", time.time()))
+            sid = cur.lastrowid
+        for t in texts:
+            if t.strip():
+                self.db.execute("INSERT INTO chunks(source_id,text) VALUES(?,?)", (sid, t.strip()))
+        self.db.commit()
+        return sid
+
+    def sources(self):
+        return self.db.execute("SELECT id,url,title FROM sources ORDER BY id").fetchall()
+
+    def source_chunks(self, sid):
+        return [r["text"] for r in self.db.execute(
+            "SELECT text FROM chunks WHERE source_id=? ORDER BY id", (sid,))]
+
+    def search(self, query, limit=10):
+        """FTS5 AND search. Returns hits with confidence + and_hit per hit."""
+        terms = re.findall(r"[A-Za-z0-9']+", query)
+        if not terms:
+            return []
+        match = " AND ".join(f'"{t}"' for t in terms)
+        try:
+            rows = self.db.execute(
+                "SELECT c.id, c.source_id, c.text, s.url, bm25(chunks_fts) AS score "
+                "FROM chunks_fts JOIN chunks c ON c.id=chunks_fts.rowid "
+                "JOIN sources s ON s.id=c.source_id WHERE chunks_fts MATCH ? "
+                "ORDER BY score LIMIT ?", (match, max(limit * 3, limit))).fetchall()
+        except sqlite3.Error:
+            rows = []
+        hits = []
+        seen_src = set()
+        for r in rows:
+            low = r["text"].lower()
+            and_hit = all(t.lower() in low for t in terms)
+            hits.append({"chunk_id": r["id"], "source_id": r["source_id"], "url": r["url"],
+                         "text": r["text"], "score": r["score"], "and_hit": and_hit,
+                         "confidence": "high" if and_hit else "low"})
+            seen_src.add(r["source_id"])
+        return hits[:limit]
+
+    def memory_saturated(self, query, min_sources):
+        """HoardCore memory-first gate: high hit that is also an AND hit,
+        across at least min_sources distinct sources."""
+        hits = self.search(query, limit=20)
+        strong = {h["source_id"] for h in hits if h["and_hit"] and h["confidence"] == "high"}
+        return len(strong) >= min_sources
+
+    def stats(self):
+        ns = self.db.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
+        nc = self.db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        return {"sources": ns, "chunks": nc}
+
+
+# ---------------------------------------------------------------- fetch/parse
+class _TextExtractor(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form", "button"}
+    BLOCK = {"p", "div", "section", "article", "li", "h1", "h2", "h3", "h4", "tr", "blockquote"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self._skip = 0
+        self._cur = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        if tag in self.BLOCK and self._cur:
+            self.parts.append(" ".join(self._cur))
+            self._cur = []
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        if tag in self.BLOCK and self._cur:
+            self.parts.append(" ".join(self._cur))
+            self._cur = []
+
+    def handle_data(self, data):
+        if not self._skip and data.strip():
+            self._cur.append(data.strip())
+
+
+def html_to_paragraphs(raw_html):
+    p = _TextExtractor()
+    try:
+        p.feed(raw_html)
+    except Exception:
+        pass
+    if p._cur:
+        p.parts.append(" ".join(p._cur))
+    out = []
+    for part in p.parts:
+        t = re.sub(r"\s+", " ", html_lib.unescape(part)).strip()
+        if len(t) >= 40:
+            out.append(t)
+    return out
+
+
+def fetch_url(url, timeout=20):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (operator URLs)
+        data = r.read(2_000_000)
+        ctype = r.headers.get_content_type()
+    text = data.decode("utf-8", errors="replace")
+    if "html" in ctype or text.lstrip().lower().startswith(("<!doctype", "<html")):
+        return html_to_paragraphs(text)
+    return [re.sub(r"\s+", " ", text)] if text.strip() else []
+
+
+def discover(query, limit=5, timeout=20):
+    """DuckDuckGo HTML search, Bing fallback. Returns candidate URLs."""
+    urls = []
+    try:
+        q = urllib.parse.quote_plus(query)
+        req = urllib.request.Request(f"https://html.duckduckgo.com/html/?q={q}",
+                                     headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read(1_000_000).decode("utf-8", errors="replace")
+        for href in re.findall(r'class="result__a"[^>]*href="([^"]+)"', body):
+            u = urllib.parse.urlparse(href)
+            qs = urllib.parse.parse_qs(u.query)
+            real = qs.get("uddg", [href])[0]
+            if real.startswith("http") and real not in urls:
+                urls.append(real)
+            if len(urls) >= limit:
+                return urls
+    except Exception:
+        pass
+    if urls:
+        return urls
+    try:
+        q = urllib.parse.quote_plus(query)
+        req = urllib.request.Request(f"https://www.bing.com/search?q={q}",
+                                     headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read(1_000_000).decode("utf-8", errors="replace")
+        for href in re.findall(r'<h2[^>]*><a[^>]*href="(https?://[^"]+)"', body):
+            if href not in urls:
+                urls.append(href)
+            if len(urls) >= limit:
+                break
+    except Exception:
+        pass
+    return urls
+
+
+def ingest_url(vault, url, timeout=20):
+    paras = fetch_url(url, timeout=timeout)
+    if not paras:
+        raise ValueError(f"no readable text extracted from {url}")
+    title = url
+    return vault.add_source(url, title, paras)
+
+
+def ingest_path(vault, path):
+    p = Path(path)
+    text = p.read_text(errors="replace")
+    paras = [re.sub(r"\s+", " ", x).strip() for x in re.split(r"\n\s*\n", text)]
+    paras = [x for x in paras if len(x) >= 40]
+    if not paras:
+        raise ValueError(f"no readable paragraphs in {path}")
+    return vault.add_source(f"local://{p.name}", p.stem, paras)
+
+
+# ---------------------------------------------------------------- provenance
+def normalize(s):
+    s = s or ""
+    for a, b in [("—", "-"), ("–", "-"), ("‘", "'"), ("’", "'"), ("“", '"'), ("”", '"')]:
+        s = s.replace(a, b)
+    return re.sub(r"\s+", " ", s).strip().casefold()
+
+
+_TAG_RE = re.compile(r'"([^"\n]{24,})"\s*\[V#(\d+)\]')
+
+
+def audit_script(script_text, vault):
+    """Check every [V#N] tag: verbatim normalized quote in cited source's chunks,
+    source exists. Tags in markdown table rows fail. Returns dict."""
+    failures = []
+    checked = 0
+    sources = {r["id"]: r for r in vault.sources()}
+    # source number = position in id order (1-based), per spec 2.6.2
+    ordered = [r["id"] for r in vault.sources()]
+    num_to_sid = {i + 1: sid for i, sid in enumerate(ordered)}
+    for line in script_text.splitlines():
+        for m in _TAG_RE.finditer(line):
+            checked += 1
+            quote, num = m.group(1), int(m.group(2))
+            if line.lstrip().startswith("|"):
+                failures.append({"quote": quote[:60], "tag": num, "reason": "tag in table row"})
+                continue
+            sid = num_to_sid.get(num)
+            if sid is None:
+                failures.append({"quote": quote[:60], "tag": num, "reason": "unmapped source number"})
+                continue
+            qn = normalize(quote)
+            if not any(qn in normalize(c) or normalize(c) in qn for c in vault.source_chunks(sid)):
+                failures.append({"quote": quote[:60], "tag": num, "reason": "quote not in cited source"})
+    return {"ok": not failures, "checked": checked, "failures": failures}
+
+
+# ---------------------------------------------------------------- research loop
+def research_loop(vault, fronts, preset="standard", per_pass_timeout=120, discover_limit=5):
+    """fronts: {name: query}. Returns grounding dict. Memory-first per front."""
+    max_passes, min_total, min_per_front = PRESETS[preset]
+    status = {}
+    spent_passes = 0
+    for name, query in fronts.items():
+        status[name] = {"query": query, "saturated": vault.memory_saturated(query, min_per_front),
+                        "sources": []}
+    for p in range(max_passes):
+        spent_passes = p + 1
+        pending = [n for n, st in status.items() if not st["saturated"]]
+        if not pending:
+            break
+        t0 = time.time()
+        for name in pending:
+            if time.time() - t0 > per_pass_timeout:
+                break
+            q = status[name]["query"]
+            for url in discover(q, limit=discover_limit):
+                try:
+                    ingest_url(vault, url)
+                except Exception:
+                    continue
+            hits = vault.search(q, limit=10)
+            srcs = sorted({h["url"] for h in hits if h["and_hit"]})
+            status[name]["sources"] = srcs
+            if len(srcs) >= min_per_front:
+                status[name]["saturated"] = True
+    for name, st in status.items():
+        if not st["sources"]:
+            st["sources"] = sorted({h["url"] for h in vault.search(st["query"], limit=10)})
+    srcs = vault.sources()
+    return {
+        "preset": preset, "passes_used": spent_passes,
+        "budgets": {"max_passes": max_passes, "min_total_sources": min_total, "min_per_front": min_per_front},
+        "fronts": status,
+        "sources": [{"n": i + 1, "id": r["id"], "url": r["url"], "title": r["title"]} for i, r in enumerate(srcs)],
+        "total_sources": len(srcs),
+        "all_saturated": all(st["saturated"] for st in status.values()),
+    }
+
+
+def write_grounding(path, grounding, vault, fronts):
+    lines = [f"# Grounding — preset {grounding['preset']}, passes {grounding['passes_used']}", ""]
+    for name, st in grounding["fronts"].items():
+        lines.append(f"## Front: {name} ({'saturated' if st['saturated'] else 'UNSATURATED'})")
+        lines.append(f"Query: {st['query']}")
+        hits = vault.search(st["query"], limit=3)
+        for h in hits[:2]:
+            n = next((s["n"] for s in grounding["sources"] if s["id"] == h["source_id"]), "?")
+            lines.append(f'- "{h["text"][:280]}" [V#{n}]')
+        lines.append("")
+    lines.append("Source Links")
+    for s in grounding["sources"]:
+        lines.append(f"[#{s['n']}] {s['url']}")
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text("\n".join(lines) + "\n")
+    return str(path)
+
+
+def sha_text(s):
+    return hashlib.sha256(s.encode()).hexdigest()
