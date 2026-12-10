@@ -344,17 +344,35 @@ def merge_manifests(build):
     return merged
 
 
-def stage_capture(build, cfg, assets, method):
+def stage_capture(build, cfg, assets, method, spec_dir=None):
     gen = [a for a in assets if a["kind"] == "generated"]
     build.mkdir(parents=True, exist_ok=True)
-    # seed scene html from template when missing
+    # seed scene html from template when missing, deriving copy from the
+    # per-scene script (headline = first phrase, facts = following sentences)
     tpl = TEMPLATES / "scene.html"
-    for a in gen:
+    for idx, a in enumerate(assets):
+        if a["kind"] != "generated":
+            continue
         dst = build / "html" / f"{a['id']}.html"
         if not dst.exists() and tpl.exists():
             dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text(tpl.read_text().replace("__SCENE_ID__", a["id"])
-                           .replace("__WIDTH__", str(cfg["width"])).replace("__HEIGHT__", str(cfg["height"])))
+            script = ""
+            if spec_dir is not None:
+                sf = spec_dir / "scenes" / f"{a['id']}.txt"
+                if sf.exists():
+                    script = sf.read_text()
+            sents = [x.strip() for x in re.split(r"(?<=[.!])\s+", script) if x.strip()]
+            headline = (sents[0][:64] if sents else a["id"].replace("_", " ").title())
+            facts = (sents[1:4] + ["", "", ""])[:3]
+            txt = (tpl.read_text().replace("__SCENE_ID__", a["id"])
+                   .replace("__WIDTH__", str(cfg["width"])).replace("__HEIGHT__", str(cfg["height"]))
+                   .replace("__DUR__", str(a["seconds"]))
+                   .replace("__KICKER__", "CVP VIDEO")
+                   .replace("__HEADLINE__", headline)
+                   .replace("__SUB__", "")
+                   .replace("__FACT1__", facts[0]).replace("__FACT2__", facts[1]).replace("__FACT3__", facts[2])
+                   .replace("__FOOTER__", a["id"].replace("_", " ").upper()))
+            dst.write_text(txt)
     if method == "parallel":
         def one(a):
             return run(["node", str(TEMPLATES / "capture.js")], cwd=build,
@@ -411,7 +429,21 @@ def stage_audio_finish(build, cfg, master, spec_dir):
     target = float(cfg.get("audio", {}).get("target_lufs", -14))
     music_cfg = cfg.get("music")
     work = master
-    music_rel = None
+    music_generated = False
+    if not music_cfg:
+        # Default ambient pad (spec D37 duck applies): quiet Cmaj9 sine wash,
+        # generated at master duration. Opt out with "music_generated": false.
+        if cfg.get("music_generated", True):
+            dur0 = probe_duration(master) or 60
+            pad = build / "audio" / "music-gen.wav"
+            pad.parent.mkdir(parents=True, exist_ok=True)
+            expr = ("0.22*sin(2*PI*130.81*t)+0.16*sin(2*PI*164.81*t)"
+                    "+0.13*sin(2*PI*196.00*t)+0.10*sin(2*PI*293.66*t)")
+            r = run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                     "-i", f"aevalsrc={expr}:duration={dur0:.2f}:sample_rate=44100", str(pad)], timeout=600)
+            if r.returncode == 0 and pad.exists():
+                music_cfg = str(pad)
+                music_generated = True
     if music_cfg:
         msrc = Path(music_cfg)
         if not msrc.is_absolute():
@@ -438,7 +470,8 @@ def stage_audio_finish(build, cfg, master, spec_dir):
              "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", str(out)], timeout=1800)
     if r.returncode != 0:
         return False, (r.stderr or "")[-600:], {}
-    info = {"target_lufs": target, "measured_before": meas, "duck_db": -18 if music_cfg else None, "music": str(music_cfg) if music_cfg else None}
+    info = {"target_lufs": target, "measured_before": meas, "duck_db": -18 if music_cfg else None,
+            "music": str(music_cfg) if music_cfg else None, "music_generated": music_generated}
     return True, None, info
 
 
@@ -579,7 +612,12 @@ def verb_make(spec_dir_a):
             eff_assets.append({"id": a["id"], "seconds": eff[i]})
         else:
             eff_assets.append({"file": a["file"], "source": "raw"})
-    build_cfg = {**cfg, "assets": eff_assets,
+    if not cfg.get("transitions"):
+        cycle = [None, "concat.dissolve", "concat.fade-black", "concat.dissolve", "concat.zoom-transition"]
+        build_cfg_transitions = [cycle[i % len(cycle)] for i in range(len(eff_assets))]
+    else:
+        build_cfg_transitions = cfg["transitions"]
+    build_cfg = {**cfg, "assets": eff_assets, "transitions": build_cfg_transitions,
                  "narration": [str(p.relative_to(build)) if p else "" for p in narr_paths],
                  "music": cfg.get("music")}
     if any(not x for x in build_cfg["narration"]):
@@ -598,7 +636,7 @@ def verb_make(spec_dir_a):
     gen_count = sum(1 for a in assets if a["kind"] == "generated")
     method = getattr(ARGS, "capture", None) or cfg.get("capture_method") or ("parallel" if gen_count > 1 else "screenshot")
     progress(f"[render:{method}] capture")
-    ok, cerr = stage_capture(build, build_cfg, eff_assets and all_assets(build_cfg), method)
+    ok, cerr = stage_capture(build, build_cfg, all_assets(build_cfg), method, spec_dir=spec_dir)
     if not ok:
         finish("capture", build, False, {}, [], cerr or "capture failed", 1,
                resume=f"fix scene html/errors, then re-run: cvp make {spec_dir}")
