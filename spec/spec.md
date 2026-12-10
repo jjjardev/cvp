@@ -4,8 +4,8 @@
 |---|---|
 | Artifact | CVP: a fast, spec-driven YouTube video maker for AI agents, with human verification |
 | Date | 2026-12-10 |
-| Status | FROZEN (revision 2) |
-| Decisions | 57 (D1 to D57), 0 OPEN |
+| Status | DRAFT (revision 3) |
+| Decisions | 61 (D1 to D61), 0 OPEN |
 | Completeness at draft | 100% |
 | Skill version | 0.6.13 |
 | Author | jjjarder |
@@ -31,6 +31,7 @@ Written for the AI Builder that will implement this artifact. The human (Oracle)
 - G-4. Every quantitative or uniquely identifying factual claim in a script SHALL trace verbatim to a cited source or be demoted/removed before rendering. (D30) (D49)
 - G-5. Generated scenes SHALL be the primary source model, with raw footage optionally interleaved in the same timeline. (D11) (D19)
 - G-6. The Oracle SHALL personally verify the finished video via preview pack; no machine render-verification verb SHALL exist. (D3) (D6) (D45)
+- G-7. The Oracle SHALL direct the video before production: no TTS or rendering SHALL start before the director checkpoint approval (3.2.4). (D58)
 
 ### 1.2 Non-Goals
 
@@ -45,7 +46,7 @@ Written for the AI Builder that will implement this artifact. The human (Oracle)
 
 ### 2.1 Spec folder layout (per video)
 
-- 2.1.1 Each video SHALL live in a spec folder with this layout: `spec.md` (creative intent, research outline, tagged canonical script, source links), `pipeline.json` (technical config, 2.2), `scenes/<nn>_<slug>.txt` (per-scene stripped script, 2.7), `audio/` (narration WAVs, optional user music), `research/grounding-<topic>.md` (2.6), and build outputs plus `evidence/` receipts under a build root the config names. (D17) (D48)
+- 2.1.1 Each video SHALL live in a spec folder with this layout: `spec.md` (director brief per 2.1.3, creative intent, research outline, tagged canonical script, source links), `pipeline.json` (technical config, 2.2), `scenes/<nn>_<slug>.txt` (per-scene stripped script, 2.7), `audio/` (narration WAVs, optional user music), `research/grounding-<topic>.md` (2.6), and build outputs plus `evidence/` receipts under a build root the config names. (D17) (D48) (D59)
 - 2.1.2 The spec folder SHALL include one worked example packet (a tiny complete fixture video spec) in the project repo, and Builders SHALL treat it as the format authority. (D48)
 
 ### 2.2 Technical config (`pipeline.json`, JSON)
@@ -102,7 +103,10 @@ Written for the AI Builder that will implement this artifact. The human (Oracle)
 - 3.1.4 The loop SHALL stop on answer saturation, source quota, diminishing returns, pass budget, per-pass timeout (PT-4), or Oracle interrupt, whichever comes first; research time and budget spent SHALL be recorded in the grounding artifact and reported separately from PT-1. (D43)
 - 3.1.5 The implementation SHALL reuse HoardCore's patterns only (loop, presets, provenance, audit); it SHALL NOT depend on HoardCore code or CLI at runtime. (D16)
 
-### 3.2 Script and provenance audit
+### 3.2 Script, provenance audit, and director checkpoint (added rev 3)
+
+- 3.2.4 Director brief: `spec.md` SHALL contain a `## Director brief` section with fields audience, tone, pacing, visual style tokens, narration/music direction, and thumbnail concept before the checkpoint can pass. (D59)
+- 3.2.5 After audit, `make` SHALL write the storyboard plan (`build/storyboard.md`: per scene — duration, script, visual, beats) and STOP with a director receipt (`awaiting_approval`) before any TTS or rendering. Resuming requires `--director-approved` with the presented input hash unchanged (D61); changed inputs re-present instead of rendering. (D58) (D60) (D61)
 
 - 3.2.1 The agent SHALL draft the tagged canonical script (2.7.1) from grounding; quantitative or uniquely identifying claims SHALL carry `[V#N]` or be demoted/removed per 2.7.2. (D15) (D49)
 - 3.2.2 A script audit (verbatim, mapping, in-source checks per 2.7.2) SHALL pass before any rendering of that script; failures SHALL be reworded to source wording, demoted, or removed, then re-audited. (D30)
@@ -125,7 +129,7 @@ Written for the AI Builder that will implement this artifact. The human (Oracle)
 
 ### 3.5 Make flow, deliverables, publish
 
-- 3.5.1 Invocation SHALL be `cvp make <spec-dir>` (building into `<spec-dir>/build/` unless `--output-dir` is given); it SHALL run research (unless grounding already saturates), script audit, render, encode, assemble, loudnorm, thumbnail, captions, metadata, and the container-facts check — then STOP and emit a preview pack. (D12) (D55)
+- 3.5.1 Invocation SHALL be `cvp make <spec-dir>` (building into `<spec-dir>/build/` unless `--output-dir` is given); it SHALL run research (unless grounding already saturates), script audit, the director checkpoint (3.2.5; resume with `--director-approved`), render, encode, assemble, loudnorm, thumbnail, captions, metadata, and the container-facts check — then STOP and emit a preview pack. (D12) (D55) (D58)
 - 3.5.2 Progress SHALL be printed per stage and per scene (`[render] scene 3/7 …`) to stderr, with JSON receipts (2.8.1) as the record. (D55)
 - 3.5.3 Machine checks SHALL be layered: (a) script audit gate (3.2.2) before render; (b) container facts + loudness (3.4.4) at accept; (c) human preview-pack verification before publish. Perceptual frame comparison SHALL NOT gate the default flow (it exists only as resume-cache sameness, 3.3.3). (D6) (D24) (D54)
 - 3.5.4 Captions SHALL be generated from stripped per-scene scripts, sentence-timed proportionally within each scene's effective duration. (D39) (D52)
@@ -154,6 +158,8 @@ Written for the AI Builder that will implement this artifact. The human (Oracle)
 | External tool missing (browser, ffmpeg, Concat, flite) | Preflight reports it before work starts; no partial outputs presented as success | (D23) (D54) |
 | Benchmark best misses PT-2 aggregate | Halt; amend PT-1/PT-2 by recorded decision (D47), then continue | (D34) (D47) |
 | Oracle rejects preview pack | No publish; record amendment (3.6.1), re-make affected scenes only (3.6.2) | (D55) |
+| Director not yet approved | Make stops at checkpoint with awaiting_approval receipt; no TTS/render started | (D58) (D61) |
+| Spec changed after director presentation | Re-present checkpoint (hash mismatch); never render unapproved revision | (D61) |
 
 ## 5. Architecture
 
@@ -171,6 +177,7 @@ Index only; full entries in `decisions.md`.
 - Round 1: salvage depth (D5) · no verify verb (D6) · verify at end only (D7) · <2min target (D8) · benchmark-first (D9) · best-effort reproducibility (D10) · 720p24 default (D11) · one-command make (D12) · flite voice (D13) · user music (D14) · agent drafts script (D15) · HoardCore-pattern loop (D16) · spec-folder context (D17) · spec wins (D18) · generated-primary (D19) · web for facts only (D20) · resume checkpoint (D21) · retention (D22) · JSON error receipts (D23) · container+loudness floor (D24) · Linux/macOS (D25) · no upload (D26) · sibling home (D27)
 - Round 2: MIT public (D28) · depth by runtime (D29) · provenance audit gate (D30) · vault per topic (D31) · front per segment (D32) · low-evidence handling (D33) · benchmark <100ms acceptance (D34) · format set (D35) · −14LUFS (D36) · music duck (D37) · auto thumbnail (D38) · script captions (D39) · salvage list (D40) · non-goals (D41) · name CVP (D42)
 - Round 3: split speed budgets (D43) · preview-pack publish (D44) · full verification set (D45) · benchmark protocol fixed (D46) · amend-on-miss (D47) · config schema (D48) · provenance grammar (D49) · vault/saturation fixes (D50) · benchmark/PT redefinitions (D51) · narration derivation + ducking definition (D52) · receipt/invalidation schema (D53) · check layers + Concat component + error rows (D54) · make invocation/progress/rejection loop (D55) · salvage paths (D56) · AC additions (D57)
+- Round 4: pre-production director checkpoint (D58) · full director brief (D59) · storyboard plan (D60) · approval hash binding (D61)
 
 ## 7. Acceptance Criteria
 
@@ -187,6 +194,8 @@ Index only; full entries in `decisions.md`.
 - AC-11. Given a build with no music file, When loudness is measured, Then narration alone still meets −14 LUFS ±1 (3.4.4 applies with or without music). (D36) (D52) (D57)
 - AC-12. Given the shipped codebase, When searched for HoardCore imports or CLI calls, Then none exist (patterns-only constraint held). (D16) (D57)
 - AC-13. Given a successful build, When retention is checked, Then frames are deleted and manifest, spec, and receipts remain. (D22) (D57)
+- AC-14. Given a spec without director approval, When `make` runs, Then it stops after audit at the director checkpoint having written storyboard.md and started no TTS/render; with `--director-approved` and unchanged inputs it proceeds. (D58) (D60) (D61)
+- AC-15. Given a spec.md whose Director brief lacks a required field, When `make` reaches the checkpoint, Then it refuses with a receipt naming the missing fields. (D59)
 
 ## 8. Performance Targets
 
@@ -204,6 +213,7 @@ Index only; full entries in `decisions.md`.
 - DC-5. Sources SHALL appear in the metadata description and on the outro card. (D20)
 - DC-6. Visual style belongs to the per-video spec; the tool imposes no house palette or genre. (D18)
 - DC-7. `make` progress SHALL be shown per stage and per scene (3.5.2); silent long runs are defects. (D55)
+- DC-8. The director brief (2.1.1) SHALL be presented verbatim at the checkpoint; Oracle edits it in `spec.md`, never in chat-only instructions. (D59)
 
 ## 10. Open Questions
 

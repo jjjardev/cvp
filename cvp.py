@@ -230,6 +230,28 @@ def parse_spec_md(text):
     return {"title": title, "outline": outline, "script": script, "sources": sources}
 
 
+DIRECTOR_FIELDS = ["audience", "tone", "pacing", "visual", "narration", "thumbnail"]
+
+
+def director_brief_missing(text):
+    """Required director-brief fields (spec 3.2.4); returns missing labels."""
+    m = re.search(r"^##\s+Director brief\s*$", text, re.M)
+    if not m:
+        return list(DIRECTOR_FIELDS)
+    rest = text[m.end():]
+    nxt = re.search(r"^##\s+", rest, re.M)
+    block = rest[:nxt.start()] if nxt else rest
+    found = set()
+    for line in block.splitlines():
+        mm = re.match(r"\s*-?\s*([A-Za-z][A-Za-z /-]+):", line)
+        if mm:
+            label = mm.group(1).strip().lower()
+            for f in DIRECTOR_FIELDS:
+                if f in label:
+                    found.add(f)
+    return [f for f in DIRECTOR_FIELDS if f not in found]
+
+
 def strip_tags(text):
     t = re.sub(r"\s*\[V#\d+\]|\s*\[E\]|\s*\[H\]", "", text)
     t = re.sub(r"[“”]", '"', t)
@@ -601,6 +623,49 @@ def verb_make(spec_dir_a):
                "script provenance audit failed", 1, resume=f"fix tagged quotes in {spec_md}, then re-run: cvp make {spec_dir}")
     receipt("audit", build, True, {"checked": audit["checked"]}, [str(spec_md)], resume=f"cvp make {spec_dir}")
 
+    # Director checkpoint (spec 3.2.4/3.2.5, D58-D61): present storyboard,
+    # stop before TTS/render until --director-approved with unchanged inputs.
+    progress("[director] checkpoint")
+    missing = director_brief_missing(spec_md.read_text())
+    input_hash = hashlib.sha256()
+    input_hash.update(spec_md.read_bytes()); input_hash.update(cfg_path.read_bytes())
+    sb_lines = [f"# Storyboard — {spec['title']}", ""]
+    for i, a in enumerate(assets):
+        sid = a.get("id", a.get("file", f"asset{i}"))
+        sf = spec_dir / "scenes" / f"{sid}.txt"
+        script1 = (sf.read_text().splitlines()[0][:140] if sf.exists() else "(raw asset)")
+        html_src = spec_dir / "scenes" / f"{sid}.html"
+        visual = "custom scene html" if html_src.exists() else "template-seeded scene"
+        beats = "staged reveals from scene html" if html_src.exists() else "template beats (kinetic headline, fact cards)"
+        dur = a.get("seconds", "(probed raw duration)")
+        sb_lines.append(f"## {i+1}. {sid} ({a['kind']}, {dur}s)")
+        sb_lines.append(f"- Script: {script1}")
+        sb_lines.append(f"- Visual: {visual}; beats: {beats}")
+        if sf.exists():
+            input_hash.update(sf.read_bytes())
+    board = build / "storyboard.md"
+    atomic_write(board, "\n".join(sb_lines) + "\n")
+    ih = input_hash.hexdigest()
+    dpath = build / "evidence" / "director-approval.json"
+    if missing:
+        atomic_write(dpath, json.dumps({"status": "incomplete", "missing_fields": missing, "input_sha256": ih}, indent=2))
+        finish("director", build, False, {"missing_fields": missing}, [str(board)],
+               "director brief incomplete: missing " + ", ".join(missing), 2,
+               resume=f"add fields to ## Director brief in {spec_md}, then re-run: cvp make {spec_dir}")
+    stored = json.loads(dpath.read_text()) if dpath.exists() else {}
+    if not getattr(ARGS, "director_approved", False):
+        atomic_write(dpath, json.dumps({"status": "awaiting_approval", "input_sha256": ih}, indent=2))
+        finish("director", build, False, {"storyboard": str(board)}, [str(board)],
+               "awaiting director approval (no TTS/render started)", 1,
+               resume=f"review {board}, then: cvp make {spec_dir} --director-approved")
+    if stored.get("input_sha256") != ih:
+        atomic_write(dpath, json.dumps({"status": "awaiting_approval", "input_sha256": ih}, indent=2))
+        finish("director", build, False, {"storyboard": str(board)}, [str(board)],
+               "spec changed since presentation; re-present checkpoint", 1,
+               resume=f"review {board}, then: cvp make {spec_dir} --director-approved")
+    atomic_write(dpath, json.dumps({"status": "approved", "input_sha256": ih}, indent=2))
+    receipt("director", build, True, {"approved": True}, [str(board)], resume=f"cvp make {spec_dir}")
+
     progress("[tts] narration")
     narr_paths, eff = stage_tts(spec_dir, build, cfg, assets)
     receipt("tts", build, True, {"narrated": sum(1 for p in narr_paths if p)}, [], resume=f"cvp make {spec_dir}")
@@ -819,6 +884,7 @@ def main():
     sub = ap.add_subparsers(dest="verb", required=True)
     p = sub.add_parser("make"); p.add_argument("spec_dir")
     p.add_argument("--output-dir"); p.add_argument("--capture", choices=["screenshot", "parallel", "screencast"], help="capture method (default: parallel screenshot processes; screencast experimental)")
+    p.add_argument("--director-approved", action="store_true", help="approve the presented storyboard (spec 3.2.5)")
     p = sub.add_parser("publish"); p.add_argument("build"); p.add_argument("--yes", action="store_true")
     sub.add_parser("benchmark"); sub.add_parser("selftest"); sub.add_parser("version")
     ARGS = ap.parse_args()

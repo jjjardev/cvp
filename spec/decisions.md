@@ -3,9 +3,9 @@
 Project: CVP (NEW project; salvage-only from concat-video-pipeline)
 Started: 2026-12-10
 Skill version: 0.6.13
-Completeness history: Round 0 (seed): n/a; Round 1: 85%; Round 2: 100%; Round 3 (swarm review): 100%
+Completeness history: Round 0 (seed): n/a; Round 1: 85%; Round 2: 100%; Round 3 (swarm review): 100%; Round 4 (directing amendment): 100%
 Status: FROZEN
-Decisions: 57 total, 0 OPEN
+Decisions: 61 total, 0 OPEN
 
 ## Setup / seed
 
@@ -75,3 +75,10 @@ Decisions: 57 total, 0 OPEN
 - D55 [DECIDED] Scribe revision: `make` invocation + progress surface specified; rejection/redo granularity (per-scene reuse via checkpoint hashes, spec amendment on reject) and publish confirmation/hash binding specified; preview pack defined as verification set — swarm fixes C1/U7/U8/U9/U10 (with D44/D45); source: review loop, round 3
 - D56 [DECIDED] Scribe revision: salvage inventory enumerated with predecessor source paths and copied-vs-rewritten ruling per component — swarm fixes C21/U13; source: review loop, round 3
 - D57 [DECIDED] Scribe revision: acceptance criteria added/corrected (preset counts, no-dependency, retention, loudness without music, publish hash binding, benchmark evidence) — swarm fixes C19/C22/C24; source: review loop, round 3
+
+## Round 4 (Stage 3 feedback amendment)
+
+- D58 [DECIDED] Directing checkpoint: the make flow SHALL stop after research + script audit and present script + storyboard plan for Oracle approval before TTS/render; supersedes the end-only approval part of D7 and the no-pre-render-approval part of D15 (final preview verification D7/D45 retained) — source: Oracle MVP feedback + Round-4 answer
+- D59 [DECIDED] Every video spec SHALL contain a full director brief (audience, tone, pacing, visual style tokens, narration/music direction, thumbnail concept), agent-drafted, Oracle-approved/edited at the checkpoint — source: Oracle Round-4 answer
+- D60 [DECIDED] Storyboard plan: per-scene visual, beats, and duration presented at the checkpoint, derived from outline/script/config — source: Oracle Round-4 answer
+- D61 [DECIDED] Approval binding: resume requires --director-approved with input hash matching the presented plan; spec/script/config changes after presentation force re-presentation — source: review loop, round 4

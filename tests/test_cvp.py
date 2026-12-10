@@ -116,5 +116,14 @@ class Helpers(unittest.TestCase):
         self.assertEqual(cvp.parse_generated({"id": "demo"}, 5), ("demo", 5.0))
 
 
+class DirectorBrief(unittest.TestCase):
+    def test_missing_and_complete(self):
+        self.assertEqual(cvp.director_brief_missing("# T\n\nno brief"), cvp.DIRECTOR_FIELDS)
+        full = "## Director brief\n- Audience: x\n- Tone: y\n- Pacing: z\n- Visual: w\n- Narration: v\n- Thumbnail: u\n\n## Script\nbody"
+        self.assertEqual(cvp.director_brief_missing(full), [])
+        partial = "## Director brief\n- Audience: x\n\n## Script\nbody"
+        self.assertIn("tone", cvp.director_brief_missing(partial))
+
+
 if __name__ == "__main__":
     unittest.main()

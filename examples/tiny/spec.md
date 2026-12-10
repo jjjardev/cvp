@@ -1,5 +1,13 @@
 # Do Octopuses Taste With Their Arms?
 
+## Director brief
+- Audience: curious adults who enjoy animal facts
+- Tone: bright, wonder-filled, concise
+- Pacing: one idea per scene, beats every 2-4 seconds
+- Visual: deep-sea gradient, coral/teal accents, kinetic headlines, animated counters
+- Narration: default flite voice; user music file mixed under when provided
+- Thumbnail: title text over the fact scene at its first revealed beat
+
 ## Research outline
 - sucker-count: giant Pacific octopus how many suction cups females taste smell arms
 - neurons: octopus neurons millions two thirds in arms comparable dog
