@@ -5,7 +5,7 @@ Started: 2026-12-10
 Skill version: 0.6.13
 Completeness history: Round 0 (seed): n/a; Round 1: 85%; Round 2: 100%; Round 3 (swarm review): 100%; Round 4 (directing amendment): 100%
 Status: FROZEN
-Decisions: 61 total, 0 OPEN
+Decisions: 62 total, 0 OPEN
 
 ## Setup / seed
 
@@ -82,3 +82,4 @@ Decisions: 61 total, 0 OPEN
 - D59 [DECIDED] Every video spec SHALL contain a full director brief (audience, tone, pacing, visual style tokens, narration/music direction, thumbnail concept), agent-drafted, Oracle-approved/edited at the checkpoint — source: Oracle Round-4 answer
 - D60 [DECIDED] Storyboard plan: per-scene visual, beats, and duration presented at the checkpoint, derived from outline/script/config — source: Oracle Round-4 answer
 - D61 [DECIDED] Approval binding: resume requires --director-approved with input hash matching the presented plan; spec/script/config changes after presentation force re-presentation — source: review loop, round 4
+- D62 [DECIDED] PT-2 amendment (D47 process): aggregate capture target revised ≤20ms/frame → ≤45ms/frame, based on benchmark receipt 2026-12-10 (parallel screenshots 39.9ms/frame aggregate, integrity-passing; screencast rejected on real-scene evidence) — source: benchmark receipt + Oracle resume direction, round 4

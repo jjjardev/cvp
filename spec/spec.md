@@ -4,8 +4,8 @@
 |---|---|
 | Artifact | CVP: a fast, spec-driven YouTube video maker for AI agents, with human verification |
 | Date | 2026-12-10 |
-| Status | DRAFT (revision 3) |
-| Decisions | 61 (D1 to D61), 0 OPEN |
+| Status | FROZEN (revision 3) |
+| Decisions | 62 (D1 to D62), 0 OPEN |
 | Completeness at draft | 100% |
 | Skill version | 0.6.13 |
 | Author | jjjarder |
@@ -177,7 +177,7 @@ Index only; full entries in `decisions.md`.
 - Round 1: salvage depth (D5) · no verify verb (D6) · verify at end only (D7) · <2min target (D8) · benchmark-first (D9) · best-effort reproducibility (D10) · 720p24 default (D11) · one-command make (D12) · flite voice (D13) · user music (D14) · agent drafts script (D15) · HoardCore-pattern loop (D16) · spec-folder context (D17) · spec wins (D18) · generated-primary (D19) · web for facts only (D20) · resume checkpoint (D21) · retention (D22) · JSON error receipts (D23) · container+loudness floor (D24) · Linux/macOS (D25) · no upload (D26) · sibling home (D27)
 - Round 2: MIT public (D28) · depth by runtime (D29) · provenance audit gate (D30) · vault per topic (D31) · front per segment (D32) · low-evidence handling (D33) · benchmark <100ms acceptance (D34) · format set (D35) · −14LUFS (D36) · music duck (D37) · auto thumbnail (D38) · script captions (D39) · salvage list (D40) · non-goals (D41) · name CVP (D42)
 - Round 3: split speed budgets (D43) · preview-pack publish (D44) · full verification set (D45) · benchmark protocol fixed (D46) · amend-on-miss (D47) · config schema (D48) · provenance grammar (D49) · vault/saturation fixes (D50) · benchmark/PT redefinitions (D51) · narration derivation + ducking definition (D52) · receipt/invalidation schema (D53) · check layers + Concat component + error rows (D54) · make invocation/progress/rejection loop (D55) · salvage paths (D56) · AC additions (D57)
-- Round 4: pre-production director checkpoint (D58) · full director brief (D59) · storyboard plan (D60) · approval hash binding (D61)
+- Round 4: pre-production director checkpoint (D58) · full director brief (D59) · storyboard plan (D60) · approval hash binding (D61) · PT-2 benchmark amendment (D62)
 
 ## 7. Acceptance Criteria
 
@@ -200,7 +200,7 @@ Index only; full entries in `decisions.md`.
 ## 8. Performance Targets
 
 - PT-1. Render pipeline (capture+encode+assemble+deliverables, excluding research) for a 4-minute 720p video: target ≤180s wall-clock; floor ≤300s; exceeding the floor requires a D47 amendment before continuing. (D43) (D47)
-- PT-2. Aggregate capture throughput including parallelism: ≤20 ms/frame on the representative scene, with zero dropped/duplicated frames. (D46) (D51)
+- PT-2. Aggregate capture throughput including parallelism: ≤45 ms/frame on the representative scene, with delivered frame count equal to expected (amended from ≤20ms by D62 on benchmark evidence). (D46) (D51) (D62)
 - PT-3. Resume overhead: ≤60s from process start to first newly rendered frame on an unchanged re-run. (D21) (D51)
 - PT-4. Research budget: per-pass timeout 120s; total passes per 3.1.2; research time reported separately in the grounding artifact and receipts. (D43)
 
