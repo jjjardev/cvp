@@ -6,7 +6,7 @@ HoardCore-pattern loop, audits script provenance, renders scenes, assembles
 with narration, and stops at a **preview pack you verify yourself**. No
 machine render-verification — you are the verifier (spec D3/D6).
 
-Built under TAM from the frozen spec in `spec/spec.md` (revision 2).
+Built under TAM from the frozen spec in `spec/spec.md` (revision 3).
 Salvages the best of the previous tool (scene design system, hybrid assemble +
 narration alignment, receipts, checkpoint/resume); driver and capture engine
 rewritten. Research patterns adapted from
@@ -19,7 +19,8 @@ dependency on its code.
 npm ci                      # puppeteer-core (pinned)
 pip install "Pillow>=9.0"
 python3 cvp.py selftest     # toolchain check
-python3 cvp.py make examples/tiny   # smoke build -> examples/tiny/build/ (preview pack)
+python3 cvp.py make examples/tiny   # stops at the director checkpoint (storyboard approval)
+python3 cvp.py make examples/tiny --director-approved   # resume -> preview pack in examples/tiny/build/
 python3 cvp.py publish examples/tiny/build   # after YOU watch the pack; copies to handoff/
 python3 cvp.py benchmark    # capture-method benchmark (screenshot vs parallel)
 ```
@@ -41,12 +42,17 @@ my-video/
 
 `cvp make my-video` runs: research (per-topic vault under
 `research/vaults/<topic>/`, depth preset by runtime) → provenance audit of
-the script → TTS/narration alignment → capture (parallel screenshot
-processes by default) → encode → Concat assembly (generated scenes + raw
-footage interleaved) → your music ducked −18 dB if configured → loudnorm to
-−14 LUFS → thumbnail/captions/metadata → container checks → preview pack in
+the script → **director checkpoint** (stops and presents
+`build/storyboard.md` + the spec's Director brief for your approval) →
+TTS/narration alignment → capture (parallel screenshot processes by
+default) → encode → Concat assembly (generated scenes + raw footage
+interleaved, transitions per config/default preset) → your music ducked
+under narration (measured-relative gain) or a generated ambient pad →
+loudnorm to −14 LUFS (post-measured in receipts) →
+thumbnail/captions/metadata → container + loudness checks → preview pack in
 `build/evidence/preview-pack.json`. Then you watch the pack and run
-`cvp publish`.
+`cvp publish`. Resume after approval with
+`cvp make my-video --director-approved`.
 
 ## Development
 
@@ -59,11 +65,12 @@ python3 cvp.py make examples/tiny                        # end-to-end smoke
 
 ## Open loops (honest)
 
-- **PT-2 amendment pending:** benchmark aggregate is ~40ms/frame (parallel
-  screenshots), above the spec's 20ms target; screencast capture was
-  benchmarked, found unreliable on real scenes (compositor stalls,
-  46/48 duplicated frames), and rejected. Per spec D47 the PT-1/PT-2
-  targets need a recorded amendment at release time.
+- **PT-2 amended (D62):** benchmark aggregate is ~40ms/frame (parallel
+  screenshots); PT-2 target revised ≤20ms → ≤45ms on that evidence.
+  Screencast capture was benchmarked, found unreliable on real scenes
+  (compositor stalls, 46/48 duplicated frames), and rejected.
+- **Research saturation gates the make flow** (per-front quotas); label a
+  front `[uncertain]` in the outline to proceed with an on-screen caveat.
 - Research saturation is reported in receipts; the make flow gates on the
   script provenance audit, not on saturation alone.
 - Flite TTS voice is intelligible but robotic; supply WAVs for a human voice.

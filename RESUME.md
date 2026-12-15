@@ -5,12 +5,12 @@ Read this first tomorrow. Everything below is on disk; nothing needs re-deriving
 ## Where things stand
 
 **New project (active):** `/home/jjjarder/Desktop/PROJECTS/JJJARDEV/cvp/`
-- Git: local commits only, **never pushed**. HEAD `5777fd6`.
+- Git: local commits only, **never pushed**. HEAD `53125fe` + fix round (see below).
   - `26cc2fa` feat: initial CVP from frozen spec rev2
   - `9b09d56` chore: ignore Concat sibling projects
   - `ecf369f` polish: motion template v2, default transitions, generated music bed
   - `5777fd6` feat: director checkpoint (spec rev3 draft)
-- Spec: `spec/spec.md` — **FROZEN rev2**, amended to **DRAFT rev3** (director checkpoint, D58–D61). Verifier PASS. **Pending Oracle word: "freeze rev 3"** (code already implements rev3 per Oracle direction in-session).
+- Spec: `spec/spec.md` — **FROZEN rev2**, amended to **DRAFT rev3** (director checkpoint, D58–D61). Verifier PASS. **Rev 3 FROZEN 2026-12-14** (commit `53125fe`, verifier PASS; D62 PT-2 amendment ≤45ms on benchmark evidence).
 - Works today: `python3 cvp.py make examples/tiny` (stops at director checkpoint), `--director-approved` resumes to preview pack. `cvp publish <build>` hash-bound handoff. Tests 11/11 pass. Selftest ok.
 - Benchmark verdict: parallel screenshot processes win (39.9ms/frame aggregate vs 82.6 sequential); **screencast tested and REJECTED** (compositor stalls on real scenes, 46/48 duplicated frames). PT-2 (20ms) NOT met → `amendment_required: true` in benchmark receipt (D47 process).
 
@@ -58,5 +58,8 @@ python3 cvp.py benchmark                     # ~1 min, receipt to stdout
 ## Stage state (TAM)
 
 Stage 2 (build) ✅ → Stage 3 (hiccup/MVP acceptance) ✅ demo accepted with
-directing feedback → amendment rev3 drafted → **next: freeze rev3, then
-Stage 4/5 swarms or octopus re-render proof.**
+directing feedback → rev3 frozen → Stage 4/5 swarms done (32 audit + 18 design
+findings) + fix round applied (audit CRITICALs: provenance bypass, stale-cache,
+vacuous gates, traversal, receipt contract; design: storyboard/thumbnail/
+chapters/docs) → **next: Oracle watches tiny demo, then either octopus
+re-render through new flow or Stage 7 target test on a new topic.**

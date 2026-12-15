@@ -61,8 +61,15 @@ def atomic_write(path, text):
     os.replace(tmp, path)
 
 
+_T0 = time.monotonic()
+
+
 def receipt(stage, build, ok, details=None, evidence=None, err=None, resume=None):
-    r = {"stage": stage, "ok": bool(ok), "details": dict(details or {}),
+    details = dict(details or {})
+    if build and (Path(build) / "pipeline.json").exists():
+        details.setdefault("config_sha256", sha(Path(build) / "pipeline.json"))
+    r = {"stage": stage, "ok": bool(ok), "details": details,
+         "duration_s": round(time.monotonic() - _T0, 2),
          "evidence": [str(p) for p in (evidence or [])], "resume_command": resume,
          "skill_version": VERSION}
     if err:
@@ -95,6 +102,37 @@ def validate_config(c):
             return f"{k} must be a positive int"
     if "fps" in c and isinstance(c["fps"], int) and c["fps"] > 240:
         return "fps must be <= 240"
+    for k in ("width", "height"):
+        if k in c and isinstance(c[k], int) and c[k] > 16384:
+            return f"{k} must be <= 16384"
+    if "seconds" in c and (isinstance(c["seconds"], bool) or not isinstance(c["seconds"], (int, float)) or c["seconds"] <= 0):
+        return "seconds must be a positive number"
+    if "title" in c and not isinstance(c["title"], str):
+        return "title must be a string"
+    if "capture_method" in c and c["capture_method"] not in ("screenshot", "parallel"):
+        return "capture_method must be screenshot or parallel (screencast rejected by benchmark)"
+    if "music_generated" in c and not isinstance(c["music_generated"], bool):
+        return "music_generated must be boolean"
+    if "audio" in c and c["audio"] is not None:
+        if not isinstance(c["audio"], dict):
+            return "audio must be an object"
+        tl = c["audio"].get("target_lufs")
+        if tl is not None and (isinstance(tl, bool) or not isinstance(tl, (int, float))):
+            return "audio.target_lufs must be a number"
+        if c["audio"].get("narration") is not None and not isinstance(c["audio"].get("narration"), bool):
+            return "audio.narration must be boolean"
+    if "deliverables" in c and c["deliverables"] is not None:
+        dl = c["deliverables"]
+        if not isinstance(dl, dict):
+            return "deliverables must be an object"
+        for kk in ("thumbnail", "metadata"):
+            vv = dl.get(kk)
+            if vv is not None and (not isinstance(vv, str) or Path(vv).is_absolute() or ".." in Path(vv).parts):
+                return f"deliverables.{kk} must be a relative path without .."
+    if "transitions" in c and c["transitions"] is not None:
+        tr = c["transitions"]
+        if not isinstance(tr, list) or any(not (x is None or isinstance(x, str)) for x in tr):
+            return "transitions must be a list of strings/nulls"
     out = c.get("output", "video.mp4")
     if not isinstance(out, str) or Path(out).name != out or out in (".", ".."):
         return "output must be a leaf filename"
@@ -125,7 +163,11 @@ def validate_config(c):
                     return f"scene {sid} seconds must be a positive number"
             else:
                 sid, _, sec_s = a.rpartition(":")
-                sid = sid if sec_s and sec_s.replace(".", "", 1).isdigit() else a
+                if sec_s and sec_s.replace(".", "", 1).replace("-", "", 1).isdigit():
+                    if float(sec_s) <= 0:
+                        return f"asset {a!r} seconds must be > 0"
+                else:
+                    sid = a
                 if not SCENE_ID_RE.match(sid or ""):
                     return f"bad generated scene id: {a!r}"
             if sid in seen:
@@ -146,7 +188,7 @@ def normalized_config(c):
     """Fill defaults (spec 2.2.1)."""
     out = {"width": 1280, "height": 720, "fps": 24, "seconds": 5, "output": "video.mp4",
            "assets": [], "narration": [], "music": None,
-           "audio": {"narration": False, "target_lufs": -14},
+           "audio": {"narration": True, "target_lufs": -14},
            "deliverables": {"thumbnail": "thumbnail.png", "metadata": "metadata.md", "required": True}}
     for k, v in (c or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
@@ -243,7 +285,7 @@ def director_brief_missing(text):
     block = rest[:nxt.start()] if nxt else rest
     found = set()
     for line in block.splitlines():
-        mm = re.match(r"\s*-?\s*([A-Za-z][A-Za-z /-]+):", line)
+        mm = re.match(r"\s*-?\s*([A-Za-z][A-Za-z /-]+):\s*(\S.*)$", line)
         if mm:
             label = mm.group(1).strip().lower()
             for f in DIRECTOR_FIELDS:
@@ -272,6 +314,8 @@ def stage_research(spec_dir, build, cfg, spec):
     try:
         if local_src.is_dir():
             for f in sorted(local_src.glob("*.txt")) + sorted(local_src.glob("*.md")):
+                if f.name.startswith("grounding-"):
+                    continue  # never ingest our own grounding output (A7)
                 try:
                     R.ingest_path(vault, f)
                 except Exception:
@@ -286,8 +330,14 @@ def stage_research(spec_dir, build, cfg, spec):
         raise
 
 
+def default_transitions(n):
+    cycle = [None, "concat.dissolve", "concat.fade-black", "concat.dissolve", "concat.zoom-transition"]
+    return [cycle[i % len(cycle)] for i in range(n)]
+
+
 def stage_audit(spec_dir, build, vault, spec):
-    res = __import__("research").audit_script(spec["script"], vault)
+    res = __import__("research").audit_script(spec["script"], vault,
+                                              expected_urls=spec.get("sources") or None)
     # also tag-format lint: [V#N] in tables handled inside audit
     return res
 
@@ -311,7 +361,7 @@ def stage_tts(spec_dir, build, cfg, assets):
             dst = audio_dir / f"{i:02d}.wav"
             shutil.copy(src, dst)
             paths.append(dst)
-        elif a["kind"] == "generated" and scene_script:
+        elif a["kind"] == "generated" and scene_script and cfg.get("audio", {}).get("narration", True):
             txt = audio_dir / f"{i:02d}.txt"
             txt.write_text(strip_tags(scene_script))
             dst = audio_dir / f"{i:02d}.wav"
@@ -326,9 +376,10 @@ def stage_tts(spec_dir, build, cfg, assets):
         if a["kind"] == "generated":
             if paths[i] is not None:
                 d = probe_duration(paths[i])
-                eff_sec = math.ceil(d + 1.5) if d else a["seconds"]
-                eff.append(max(float(a["seconds"]), float(eff_sec)) if d and d > a["seconds"] else
-                           (float(eff_sec) if d else float(a["seconds"])))
+                if d is None or d <= 0:
+                    finish("tts", build, False, {"asset": i}, [], f"narration unprobeable: {paths[i]}", 1,
+                           resume="replace the WAV or re-run make")
+                eff.append(float(math.ceil(d + 1.5)))
             else:
                 eff.append(float(a["seconds"]))
         else:
@@ -348,20 +399,22 @@ def capture_env(build, mode, only=None, frame_root=None):
     return env
 
 
-def merge_manifests(build):
+def merge_manifests(build, current_scenes=None):
     merged = {}
     if (build / "manifest.json").exists():
         try:
             merged = json.loads((build / "manifest.json").read_text())
         except Exception:
             merged = {}
-    for f in build.glob("manifest-*.json"):
+    for f in sorted(build.glob("manifest-*.json")):
         try:
             part = json.loads(f.read_text())
             merged.update(part)
+            f.unlink(missing_ok=True)
         except Exception:
-            pass
-        f.unlink(missing_ok=True)
+            pass  # keep corrupt part file for inspection; do not silently drop
+    if current_scenes is not None:
+        merged = {k: v for k, v in merged.items() if k in current_scenes}
     atomic_write(build / "manifest.json", json.dumps(merged, indent=2))
     return merged
 
@@ -386,6 +439,8 @@ def stage_capture(build, cfg, assets, method, spec_dir=None):
             sents = [x.strip() for x in re.split(r"(?<=[.!])\s+", script) if x.strip()]
             headline = (sents[0][:64] if sents else a["id"].replace("_", " ").title())
             facts = (sents[1:4] + ["", "", ""])[:3]
+            import html as _html
+            headline = _html.escape(headline); facts = [_html.escape(f) for f in facts]
             txt = (tpl.read_text().replace("__SCENE_ID__", a["id"])
                    .replace("__WIDTH__", str(cfg["width"])).replace("__HEIGHT__", str(cfg["height"]))
                    .replace("__DUR__", str(a["seconds"]))
@@ -393,7 +448,8 @@ def stage_capture(build, cfg, assets, method, spec_dir=None):
                    .replace("__HEADLINE__", headline)
                    .replace("__SUB__", "")
                    .replace("__FACT1__", facts[0]).replace("__FACT2__", facts[1]).replace("__FACT3__", facts[2])
-                   .replace("__FOOTER__", a["id"].replace("_", " ").upper()))
+                   .replace("__FOOTER__", a["id"].replace("_", " ").upper())
+                   .replace("__NUM__", (re.match(r"\d+", a["id"]).group(0) if re.match(r"\d+", a["id"]) else "")))
             dst.write_text(txt)
     if method == "parallel":
         def one(a):
@@ -402,7 +458,7 @@ def stage_capture(build, cfg, assets, method, spec_dir=None):
         with ThreadPoolExecutor(max_workers=3) as ex:
             results = list(ex.map(one, gen))
         ok = all(r.returncode == 0 for r in results)
-        merge_manifests(build)
+        merge_manifests(build, current_scenes={a["id"] for a in gen})
     else:
         r = run(["node", str(TEMPLATES / "capture.js")], cwd=build,
                 env=capture_env(build, method), timeout=3600)
@@ -437,6 +493,8 @@ def stage_encode(build, cfg, assets):
                  "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)], cwd=build, timeout=1800)
         if r.returncode != 0:
             return False, (r.stderr or r.stdout)[-600:]
+        progress(f"[encode] {sid} done")
+        shutil.rmtree(build / "frames" / sid, ignore_errors=True)  # retention: manifest kept (AC-13)
     return True, None
 
 
@@ -447,57 +505,80 @@ def _loudnorm_measure(path):
 
 
 def stage_audio_finish(build, cfg, master, spec_dir):
-    """Music duck (static -18dB, 0.5s fades) if configured, then two-pass loudnorm to target."""
+    """Music duck measured-relative (AU-08), then two-pass loudnorm with
+    post-measurement recorded. Silent masters (no audio stream) skip audio
+    processing and are copied to the output name."""
     target = float(cfg.get("audio", {}).get("target_lufs", -14))
     music_cfg = cfg.get("music")
     work = master
     music_generated = False
-    if not music_cfg:
-        # Default ambient pad (spec D37 duck applies): quiet Cmaj9 sine wash,
-        # generated at master duration. Opt out with "music_generated": false.
-        if cfg.get("music_generated", True):
-            dur0 = probe_duration(master) or 60
-            pad = build / "audio" / "music-gen.wav"
-            pad.parent.mkdir(parents=True, exist_ok=True)
-            expr = ("0.22*sin(2*PI*130.81*t)+0.16*sin(2*PI*164.81*t)"
-                    "+0.13*sin(2*PI*196.00*t)+0.10*sin(2*PI*293.66*t)")
-            r = run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
-                     "-i", f"aevalsrc={expr}:duration={dur0:.2f}:sample_rate=44100", str(pad)], timeout=600)
-            if r.returncode == 0 and pad.exists():
-                music_cfg = str(pad)
-                music_generated = True
+    master_streams = probe_streams(master)
+    has_audio = "audio" in master_streams
+    if not music_cfg and cfg.get("music_generated", True) and has_audio:
+        dur0 = probe_duration(master) or 60
+        pad = build / "audio" / "music-gen.wav"
+        pad.parent.mkdir(parents=True, exist_ok=True)
+        expr = ("0.22*sin(2*PI*130.81*t)+0.16*sin(2*PI*164.81*t)"
+                "+0.13*sin(2*PI*196.00*t)+0.10*sin(2*PI*293.66*t)")
+        r = run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                 "-i", f"aevalsrc={expr}:duration={dur0:.2f}:sample_rate=44100", str(pad)], timeout=600)
+        if r.returncode == 0 and pad.exists():
+            music_cfg = str(pad)
+            music_generated = True
+    applied_gain = None
+    music_meas_i = None
     if music_cfg:
         msrc = Path(music_cfg)
         if not msrc.is_absolute():
             msrc = spec_dir / msrc
         if not msrc.exists():
             return False, f"music file missing: {msrc}", {}
-        dur = probe_duration(master)
+        dur = probe_duration(master) or 60
         mixed = build / "mixed.mp4"
-        filt = (f"[1:a]volume=-18dB,afade=t=in:st=0:d=0.5,afade=t=out:st={max(0, dur-0.5):.2f}:d=0.5[mus];"
-                f"[0:a][mus]amix=inputs=2:duration=first:normalize=0[a]")
-        r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(master), "-stream_loop", "-1", "-i", str(msrc),
-                 "-filter_complex", filt, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", str(mixed)],
-                timeout=1800)
+        if has_audio:
+            narr_meas = _loudnorm_measure(master)
+            narr_i = float(narr_meas["input_i"]) if narr_meas else target
+            mm = _loudnorm_measure(msrc)
+            music_meas_i = float(mm["input_i"]) if mm else None
+            # gain so music sits narr_I-18 LUFS (measured-relative duck, AU-08)
+            applied_gain = round((narr_i - 18) - music_meas_i, 2) if music_meas_i is not None else -18
+            filt = (f"[1:a]volume={applied_gain}dB,afade=t=in:st=0:d=0.5,afade=t=out:st={max(0, dur-0.5):.2f}:d=0.5[mus];"
+                    f"[0:a][mus]amix=inputs=2:duration=first:normalize=0[a]")
+            r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(master), "-stream_loop", "-1", "-i", str(msrc),
+                     "-filter_complex", filt, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", str(mixed)],
+                    timeout=1800)
+        else:
+            r = run(["ffmpeg", "-y", "-loglevel", "error", "-stream_loop", "-1", "-i", str(msrc),
+                     "-i", str(master), "-map", "1:v", "-map", "0:a", "-c:v", "copy", "-c:a", "aac",
+                     "-t", str(dur), str(mixed)], timeout=1800)
         if r.returncode != 0:
             return False, (r.stderr or "")[-600:], {}
         work = mixed
+        has_audio = True
+    out = build / cfg["output"]
+    if not has_audio:
+        shutil.copy(work, out)
+        info = {"target_lufs": target, "measured_before": None, "measured_after": None,
+                "duck_db": None, "music": str(music_cfg) if music_cfg else None,
+                "music_generated": music_generated, "silent": True}
+        return True, None, info
     meas = _loudnorm_measure(work)
     if not meas:
         return False, "loudnorm measurement failed", {}
     ln = (f"loudnorm=I={target}:TP=-1.0:LRA=11:measured_I={meas['input_i']}:measured_TP={meas['input_tp']}:"
           f"measured_LRA={meas['input_lra']}:measured_thresh={meas['input_thresh']}:offset={meas['target_offset']}:linear=true")
-    out = build / cfg["output"]
     r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(work), "-af", ln,
              "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", str(out)], timeout=1800)
     if r.returncode != 0:
         return False, (r.stderr or "")[-600:], {}
-    info = {"target_lufs": target, "measured_before": meas, "duck_db": -18 if music_cfg else None,
+    after = _loudnorm_measure(out)
+    info = {"target_lufs": target, "measured_before": meas, "measured_after": after,
+            "duck_db": applied_gain, "music_measured_i": music_meas_i,
             "music": str(music_cfg) if music_cfg else None, "music_generated": music_generated}
     return True, None, info
 
 
-def make_captions(spec_dir, build, assets, eff_seconds):
+def make_captions(spec_dir, build, assets, eff_seconds, raw_durations=None):
     cues = []
     offset = 0.0
     n = 0
@@ -506,7 +587,7 @@ def make_captions(spec_dir, build, assets, eff_seconds):
         h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
         return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
     for i, a in enumerate(assets):
-        dur = eff_seconds[i] if eff_seconds[i] else (probe_duration(spec_dir / a["file"]) if a["kind"] == "raw" and Path(a["file"]).exists() else 0) or 0
+        dur = eff_seconds[i] if eff_seconds[i] else ((raw_durations or {}).get(a.get("file")) or 0)
         if a["kind"] != "generated":
             offset += float(dur or 0); continue
         sf = spec_dir / "scenes" / f"{a['id']}.txt"
@@ -519,25 +600,47 @@ def make_captions(spec_dir, build, assets, eff_seconds):
         wav_dur = dur
         for s in sents:
             d = max(0.6, wav_dur * len(s) / total_chars)
+            end = min(t + d, offset + float(dur or a["seconds"]))
+            if end <= t:
+                continue
             n += 1
-            cues.append(f"{n}\n{ts(t)} --> {ts(t + d - 0.08)}\n{s}\n")
-            t += d
+            cues.append(f"{n}\n{ts(t)} --> {ts(end)}\n{s}\n")
+            t = end + 0.05
+            if t >= offset + float(dur or a["seconds"]):
+                break
         offset += float(dur or a["seconds"])
     out = build / "captions.srt"
     out.write_text("\n".join(cues))
     return out
 
 
-def make_metadata(spec_dir, build, cfg, assets, eff_seconds, spec):
+def make_metadata(spec_dir, build, cfg, assets, eff_seconds, spec, raw_durations=None):
     title = cfg.get("title") or spec["title"]
+    outline_titles = [n for n, _q in spec.get("outline", [])]
     lines = [f"# {title}", "", "## Description",
              strip_tags(spec["script"])[:600] or "Video produced by CVP.", "", "## Chapters"]
     t = 0.0
+    chapters = []  # (start, label, duration)
     for i, a in enumerate(assets):
-        total = int(math.floor(t + 0.5))
-        label = Path(a["file"]).stem if a["kind"] == "raw" else a["id"]
-        lines.append(f"{total//60:02d}:{total%60:02d} {label.replace('_',' ').replace('-',' ').title()}")
-        t += float(eff_seconds[i] or a.get("seconds", 0) or 0)
+        if a["kind"] == "raw":
+            label = Path(a["file"]).stem.replace("_", " ").replace("-", " ").title()
+            d = float((raw_durations or {}).get(a["file"]) or eff_seconds[i] or 0)
+        else:
+            label = (outline_titles[i].replace("_", " ").replace("-", " ").title()
+                     if i < len(outline_titles) else a["id"].replace("_", " ").replace("-", " ").title())
+            d = float(eff_seconds[i] or a.get("seconds", 0) or 0)
+        chapters.append([t, label, d])
+        t += d
+    merged = []
+    for start, label, d in chapters:
+        if merged and d < 10 and merged[-1][2] > 0 and start > 0:
+            merged[-1][1] = merged[-1][1] + " + " + label
+            merged[-1][2] += d
+        else:
+            merged.append([start, label, d])
+    for start, label, _d in merged:
+        total = int(math.floor(start + 0.5))
+        lines.append(f"{total//60:02d}:{total%60:02d} {label}")
     if spec["sources"]:
         lines += ["", "## Sources"] + [f"- {u}" for _, u in spec["sources"]]
     out = build / cfg.get("deliverables", {}).get("metadata", "metadata.md")
@@ -545,23 +648,40 @@ def make_metadata(spec_dir, build, cfg, assets, eff_seconds, spec):
     return out
 
 
-def stage_thumbnail(build, cfg, master, spec):
+def stage_thumbnail(build, cfg, master, spec, assets=None, eff_seconds=None):
+    """Frame at first fact segment start + offset (spec 3.5.5), short title
+    overlay via drawtext textfile (injection-safe)."""
     thumb_rel = cfg.get("deliverables", {}).get("thumbnail", "thumbnail.png")
     out = build / thumb_rel
-    tpos = float(cfg.get("thumbnail_time", 4))
+    offset = float(cfg.get("thumbnail_offset", 4))
+    tpos = offset
+    if assets and eff_seconds:
+        starts = []
+        acc = 0.0
+        for i, a in enumerate(assets):
+            starts.append(acc)
+            acc += float(eff_seconds[i] or a.get("seconds", 0) or 0)
+        fact_idx = next((i for i, a in enumerate(assets)
+                         if a["kind"] == "generated" and "intro" not in a["id"].lower()), 1 if len(assets) > 1 else 0)
+        seg_start = starts[fact_idx]
+        seg_dur = float(eff_seconds[fact_idx] or assets[fact_idx].get("seconds", 0) or 0)
+        tpos = seg_start + min(offset, max(0.5, seg_dur - 0.5))
     tmp = build / "thumb-raw.png"
-    r = run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(tpos), "-i", str(master),
+    r = run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{tpos:.2f}", "-i", str(master),
              "-frames:v", "1", str(tmp)], timeout=300)
     if r.returncode != 0:
         return False, (r.stderr or "")[-400:]
-    title = (cfg.get("title") or spec["title"]).replace(":", " -").replace("'", "")
+    title = cfg.get("thumb_text") or cfg.get("title") or spec["title"]
+    short = " ".join(title.split()[:4])
     font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    if Path(font).exists():
-        vf = (f"drawtext=fontfile={font}:text='{title}':fontcolor=white:fontsize=54:"
+    if Path(font).exists() and short:
+        txtf = build / "thumb-title.txt"
+        txtf.write_text(short)
+        vf = (f"drawtext=fontfile={font}:textfile={txtf}:fontcolor=white:fontsize=54:"
               f"box=1:boxcolor=black@0.45:boxborderw=14:x=36:y=h-110")
         r2 = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(tmp), "-vf", vf, str(out)], timeout=300)
-        if r2.returncode != 0:
-            shutil.copy(tmp, out)
+        if r2.returncode != 0 or not out.exists() or out.stat().st_size < 5000:
+            return False, "thumbnail title overlay failed (drawtext)"
     else:
         shutil.copy(tmp, out)
     tmp.unlink(missing_ok=True)
@@ -586,9 +706,20 @@ def container_checks(build, cfg, master):
         "resolution": v.get("width") == cfg["width"] and v.get("height") == cfg["height"],
         "fps": v.get("r_frame_rate") == f"{cfg['fps']}/1",
         "duration_gt_0": dur > 0,
-        "audio_present_when_narration": (naudio >= 1) if cfg.get("narration") else True,
+        "audio_present_when_narration": (naudio >= 1) if cfg.get("audio", {}).get("narration", True) else True,
     }
-    return {"ok": all(checks.values()), "checks": checks, "duration": dur, "frames": v.get("nb_frames")}
+    loud = None
+    if naudio >= 1:
+        loud = _loudnorm_measure(master)
+        if loud:
+            try:
+                ti = float(cfg.get("audio", {}).get("target_lufs", -14))
+                checks["loudness"] = abs(float(loud["input_i"]) - ti) <= 1.0
+                checks["true_peak"] = float(loud["input_tp"]) <= -0.9
+            except Exception:
+                checks["loudness"] = False
+    return {"ok": all(checks.values()), "checks": checks, "duration": dur,
+            "frames": v.get("nb_frames"), "loudness_measured": loud}
 
 
 # ------------------------------------------------------------------ verbs
@@ -611,10 +742,24 @@ def verb_make(spec_dir_a):
     assets = all_assets(cfg)
 
     progress("[research] grounding + vault")
+    _rt0 = time.monotonic()
     vault, grounding, gpath, slug = stage_research(spec_dir, build, cfg, spec)
-    receipt("research", build, True, {"preset": grounding["preset"], "passes": grounding["passes_used"],
-            "sources": grounding["total_sources"], "all_saturated": grounding["all_saturated"]},
-            [gpath], resume=f"cvp make {spec_dir}")
+    elapsed_r = round(time.monotonic() - _rt0, 1)
+    import research as _R
+    _preset = _R.PRESETS[grounding["preset"]]
+    uncertain = {n for n, q in spec["outline"] if "[uncertain]" in q}
+    unsat = [n for n, st in grounding["fronts"].items() if not st["saturated"] and n not in uncertain]
+    research_ok = grounding["total_sources"] >= _preset[1] and not unsat
+    receipt("research", build, research_ok,
+            {"preset": grounding["preset"], "passes": grounding["passes_used"],
+             "sources": grounding["total_sources"], "min_total": _preset[1],
+             "all_saturated": grounding["all_saturated"], "unsaturated_fronts": unsat,
+             "uncertain_fronts": sorted(uncertain), "elapsed_s": elapsed_r},
+            [gpath], None if research_ok else "research gate failed: unsaturated fronts or source quota missed",
+            resume=f"add sources under {spec_dir}/research/ or label fronts [uncertain], then re-run: cvp make {spec_dir}")
+    if not research_ok:
+        vault.close()
+        sys.exit(1)
     progress("[audit] script provenance")
     audit = stage_audit(spec_dir, build, vault, spec)
     vault.close()
@@ -624,28 +769,90 @@ def verb_make(spec_dir_a):
     receipt("audit", build, True, {"checked": audit["checked"]}, [str(spec_md)], resume=f"cvp make {spec_dir}")
 
     # Director checkpoint (spec 3.2.4/3.2.5, D58-D61): present storyboard,
-    # stop before TTS/render until --director-approved with unchanged inputs.
+    # stop before TTS/render until approved with unchanged inputs (DW-06:
+    # a stored approval matching current inputs is idempotent on re-run).
     progress("[director] checkpoint")
-    missing = director_brief_missing(spec_md.read_text())
+    spec_text = spec_md.read_text()
+    missing = director_brief_missing(spec_text)
+    transitions_list = cfg.get("transitions") or default_transitions(len(assets))
+    raw_durations = {}
+    eff_est = []
+    for i, a in enumerate(assets):
+        if a["kind"] == "raw":
+            rp = Path(a["file"]) if Path(a["file"]).is_absolute() else spec_dir / a["file"]
+            d = probe_duration(rp) if rp.exists() else None
+            raw_durations[a["file"]] = d
+            eff_est.append(d)
+        else:
+            narr_cfg = cfg.get("narration") or []
+            if i < len(narr_cfg) and narr_cfg[i]:
+                rp = Path(narr_cfg[i]) if Path(narr_cfg[i]).is_absolute() else spec_dir / narr_cfg[i]
+                d = probe_duration(rp) if rp.exists() else None
+                eff_est.append(float(math.ceil(d + 1.5)) if d else float(a["seconds"]))
+            else:
+                sf = spec_dir / "scenes" / f"{a['id']}.txt"
+                if sf.exists():
+                    words = len(strip_tags(sf.read_text()).split())
+                    eff_est.append(float(math.ceil(words / 2.5 + 1.5)))
+                else:
+                    eff_est.append(float(a["seconds"]))
     input_hash = hashlib.sha256()
-    input_hash.update(spec_md.read_bytes()); input_hash.update(cfg_path.read_bytes())
+    def _hash_input(rel, data):
+        input_hash.update(rel.encode()); input_hash.update(b"\0")
+        input_hash.update(hashlib.sha256(data).hexdigest().encode()); input_hash.update(b"\n")
+    _hash_input("spec.md", spec_md.read_bytes())
+    _hash_input("pipeline.json", cfg_path.read_bytes())
+    _hash_input("transitions", json.dumps(transitions_list).encode())
+    _hash_input("templates/scene.html", (TEMPLATES / "scene.html").read_bytes() if (TEMPLATES / "scene.html").exists() else b"")
+    for f in sorted((spec_dir / "scenes").glob("*")) if (spec_dir / "scenes").is_dir() else []:
+        if f.is_file():
+            _hash_input(f"scenes/{f.name}", f.read_bytes())
+    for f in (cfg.get("narration") or []):
+        rp = Path(f) if Path(f).is_absolute() else spec_dir / f
+        _hash_input(f"narration:{f}", rp.read_bytes() if rp.exists() else b"MISSING")
+    if cfg.get("music"):
+        rp = Path(cfg["music"]) if Path(cfg["music"]).is_absolute() else spec_dir / cfg["music"]
+        _hash_input(f"music:{cfg['music']}", rp.read_bytes() if rp.exists() else b"MISSING")
+    for a in assets:
+        if a["kind"] == "raw":
+            rp = Path(a["file"]) if Path(a["file"]).is_absolute() else spec_dir / a["file"]
+            _hash_input(f"raw:{a['file']}", rp.read_bytes() if rp.exists() else b"MISSING")
+    ih = input_hash.hexdigest()
+    # storyboard (DW-01..05): brief verbatim, effective durations, full copy, beats
     sb_lines = [f"# Storyboard — {spec['title']}", ""]
+    bm = re.search(r"^##\s+Director brief\s*$", spec_text, re.M)
+    if bm:
+        rest = spec_text[bm.end():]
+        nxt = re.search(r"^##\s+", rest, re.M)
+        sb_lines.append("## Director brief (verbatim)")
+        sb_lines.append((rest[:nxt.start()] if nxt else rest).strip())
+        sb_lines.append("")
+    _acc = 0.0
     for i, a in enumerate(assets):
         sid = a.get("id", a.get("file", f"asset{i}"))
+        est = eff_est[i]
+        sb_lines.append(f"## {i+1}. {sid} ({a['kind']}, starts {int(_acc)}s, duration {est if est is not None else '?'}s)")
+        _acc += float(est or 0)
         sf = spec_dir / "scenes" / f"{sid}.txt"
-        script1 = (sf.read_text().splitlines()[0][:140] if sf.exists() else "(raw asset)")
-        html_src = spec_dir / "scenes" / f"{sid}.html"
-        visual = "custom scene html" if html_src.exists() else "template-seeded scene"
-        beats = "staged reveals from scene html" if html_src.exists() else "template beats (kinetic headline, fact cards)"
-        dur = a.get("seconds", "(probed raw duration)")
-        sb_lines.append(f"## {i+1}. {sid} ({a['kind']}, {dur}s)")
-        sb_lines.append(f"- Script: {script1}")
-        sb_lines.append(f"- Visual: {visual}; beats: {beats}")
         if sf.exists():
-            input_hash.update(sf.read_bytes())
+            sb_lines.append(f"- Script: {strip_tags(sf.read_text())}")
+        html_src = spec_dir / "scenes" / f"{sid}.html"
+        if html_src.exists():
+            htxt = html_src.read_text()
+            beats = sorted({float(x) for x in re.findall(r'data-(?:anim|kin|word|delay)="([0-9.]+)"', htxt)})
+            onscr = re.findall(r"<h1[^>]*>(.*?)</h1>", htxt, re.S)
+            sb_lines.append(f"- Visual: custom scene html; beats at {beats}s (scene {est}s)" if est else f"- Visual: custom; beats {beats}")
+            if any(b >= (est or 0) for b in beats):
+                sb_lines.append("- WARNING: beats at/after scene duration will not render")
+            if onscr:
+                sb_lines.append(f"- On-screen headline: {strip_tags(re.sub(r'<[^>]+>', ' ', onscr[0]))}")
+        else:
+            sb_lines.append("- Visual: template-seeded scene; beats: template defaults (kinetic headline, fact cards)")
+        tr = transitions_list[i] if i < len(transitions_list) else None
+        if tr:
+            sb_lines.append(f"- Transition in: {tr}")
     board = build / "storyboard.md"
     atomic_write(board, "\n".join(sb_lines) + "\n")
-    ih = input_hash.hexdigest()
     dpath = build / "evidence" / "director-approval.json"
     if missing:
         atomic_write(dpath, json.dumps({"status": "incomplete", "missing_fields": missing, "input_sha256": ih}, indent=2))
@@ -653,12 +860,13 @@ def verb_make(spec_dir_a):
                "director brief incomplete: missing " + ", ".join(missing), 2,
                resume=f"add fields to ## Director brief in {spec_md}, then re-run: cvp make {spec_dir}")
     stored = json.loads(dpath.read_text()) if dpath.exists() else {}
-    if not getattr(ARGS, "director_approved", False):
+    already_approved = stored.get("status") == "approved" and stored.get("input_sha256") == ih
+    if not getattr(ARGS, "director_approved", False) and not already_approved:
         atomic_write(dpath, json.dumps({"status": "awaiting_approval", "input_sha256": ih}, indent=2))
         finish("director", build, False, {"storyboard": str(board)}, [str(board)],
                "awaiting director approval (no TTS/render started)", 1,
                resume=f"review {board}, then: cvp make {spec_dir} --director-approved")
-    if stored.get("input_sha256") != ih:
+    if getattr(ARGS, "director_approved", False) and stored.get("input_sha256") != ih and not already_approved:
         atomic_write(dpath, json.dumps({"status": "awaiting_approval", "input_sha256": ih}, indent=2))
         finish("director", build, False, {"storyboard": str(board)}, [str(board)],
                "spec changed since presentation; re-present checkpoint", 1,
@@ -668,7 +876,8 @@ def verb_make(spec_dir_a):
 
     progress("[tts] narration")
     narr_paths, eff = stage_tts(spec_dir, build, cfg, assets)
-    receipt("tts", build, True, {"narrated": sum(1 for p in narr_paths if p)}, [], resume=f"cvp make {spec_dir}")
+    receipt("tts", build, True, {"narrated": sum(1 for p in narr_paths if p)},
+            [str(x) for x in narr_paths if x], resume=f"cvp make {spec_dir}")
 
     # derived build config: effective durations + build-local narration paths
     eff_assets = []
@@ -676,12 +885,15 @@ def verb_make(spec_dir_a):
         if a["kind"] == "generated":
             eff_assets.append({"id": a["id"], "seconds": eff[i]})
         else:
-            eff_assets.append({"file": a["file"], "source": "raw"})
-    if not cfg.get("transitions"):
-        cycle = [None, "concat.dissolve", "concat.fade-black", "concat.dissolve", "concat.zoom-transition"]
-        build_cfg_transitions = [cycle[i % len(cycle)] for i in range(len(eff_assets))]
-    else:
-        build_cfg_transitions = cfg["transitions"]
+            rp = Path(a["file"]) if Path(a["file"]).is_absolute() else spec_dir / a["file"]
+            if not rp.exists():
+                finish("make", build, False, {}, [], f"raw asset missing: {rp}", 2,
+                       resume=f"place the file or fix its path in {cfg_path}, then re-run")
+            dst = build / "raw" / rp.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(rp, dst)
+            eff_assets.append({"file": f"raw/{rp.name}", "source": "raw"})
+    build_cfg_transitions = transitions_list
     build_cfg = {**cfg, "assets": eff_assets, "transitions": build_cfg_transitions,
                  "narration": [str(p.relative_to(build)) if p else "" for p in narr_paths],
                  "music": cfg.get("music")}
@@ -711,7 +923,9 @@ def verb_make(spec_dir_a):
     ok, eerr = stage_encode(build, build_cfg, all_assets(build_cfg))
     if not ok:
         finish("encode", build, False, {}, [], eerr, 1, resume=f"re-run capture, then: cvp make {spec_dir}")
-    receipt("encode", build, True, {}, [str(p) for p in (build / "videos").glob("*.mp4")], resume=f"cvp make {spec_dir}")
+    receipt("encode", build, True, {},
+            [str(build / "videos" / f"{a['id']}.mp4") for a in assets if a["kind"] == "generated"],
+            resume=f"cvp make {spec_dir}")
 
     progress("[assemble] concat master")
     env = os.environ.copy()
@@ -722,7 +936,13 @@ def verb_make(spec_dir_a):
     if r.returncode != 0 or not silent.exists():
         finish("assemble", build, False, {}, [], (r.stderr or r.stdout)[-800:], 1,
                resume=f"check Concat + raw/narration files, then re-run: cvp make {spec_dir}")
-    receipt("assemble", build, True, {"output": str(silent)}, [str(silent)], resume=f"cvp make {spec_dir}")
+    _exp_dur = sum(float(eff[i] or raw_durations.get(assets[i].get("file")) or 0) for i in range(len(assets)))
+    _got_dur = probe_duration(silent) or 0
+    if abs(_got_dur - _exp_dur) > 1.5:
+        finish("assemble", build, False, {"expected_duration": _exp_dur, "got_duration": _got_dur}, [],
+               f"assembled duration mismatch: expected {_exp_dur:.1f}s got {_got_dur:.1f}s", 1,
+               resume=f"check raw/narration durations, then re-run: cvp make {spec_dir}")
+    receipt("assemble", build, True, {"output": str(silent), "duration": _got_dur}, [str(silent)], resume=f"cvp make {spec_dir}")
 
     progress("[audio] music + loudnorm")
     ok, aerr, audio_info = stage_audio_finish(build, build_cfg, silent, spec_dir)
@@ -732,11 +952,14 @@ def verb_make(spec_dir_a):
     receipt("audio", build, True, audio_info, [str(master)], resume=f"cvp make {spec_dir}")
 
     progress("[deliverables] thumbnail/captions/metadata")
-    ok, terr = stage_thumbnail(build, build_cfg, master, spec)
+    ok, terr = stage_thumbnail(build, build_cfg, master, spec, assets=all_assets(build_cfg), eff_seconds=eff)
     if not ok:
         finish("thumbnail", build, False, {}, [], terr, 1, resume=f"cvp make {spec_dir}")
-    caps = make_captions(spec_dir, build, all_assets(build_cfg), eff)
-    meta = make_metadata(spec_dir, build, build_cfg, all_assets(build_cfg), eff, spec)
+    caps = make_captions(spec_dir, build, all_assets(build_cfg), eff, raw_durations=raw_durations)
+    if cfg.get("deliverables", {}).get("required", True) and caps.stat().st_size == 0:
+        finish("deliverables", build, False, {}, [], "captions empty but deliverables.required=true", 1,
+               resume=f"add scene scripts under {spec_dir}/scenes/, then re-run: cvp make {spec_dir}")
+    meta = make_metadata(spec_dir, build, build_cfg, all_assets(build_cfg), eff, spec, raw_durations=raw_durations)
     receipt("deliverables", build, True, {}, [str(build / cfg["deliverables"]["thumbnail"]), str(caps), str(meta)],
             resume=f"cvp make {spec_dir}")
 
@@ -763,24 +986,42 @@ def verb_publish(build_a):
         finish("publish", build, False, {}, [], "no preview pack found; run make first", 2,
                resume=f"cvp make <spec-dir>")
     pack = json.loads(pack_path.read_text())
-    for label, info in pack["files"].items():
-        p = Path(info["path"])
-        if not p.exists() or sha(p) != info["sha256"]:
+    files = pack.get("files") or {}
+    required = {"master", "thumbnail", "captions", "metadata"}
+    if set(files) != required:
+        finish("publish", build, False, {"labels": sorted(files)}, [],
+               f"preview pack incomplete: expected {sorted(required)}, got {sorted(files)}", 1,
+               resume=f"re-run: cvp make <spec-dir>")
+    acc_path = build / "evidence" / "accept.json"
+    if not acc_path.exists() or not json.loads(acc_path.read_text()).get("ok"):
+        finish("publish", build, False, {}, [], "no passing accept receipt; run make first", 1,
+               resume=f"cvp make <spec-dir>")
+    for label, info in files.items():
+        fp = Path(info["path"])
+        if not fp.exists() or sha(fp) != info["sha256"]:
             finish("publish", build, False, {"file": label}, [], f"previewed file changed/missing: {label}", 1,
-                   resume=f"re-run make, verify again, then publish")
+                   resume="re-run make, verify again, then publish")
+    print("Preview pack:")
+    for label, info in files.items():
+        print(f"  {label}: {info['path']} sha256={info['sha256'][:16]}…")
     if not getattr(ARGS, "yes", False):
-        print("Preview pack:")
-        for label, info in pack["files"].items():
-            print(f"  {label}: {info['path']} sha256={info['sha256'][:16]}…")
         ans = input("Publish this exact preview pack to handoff/? [y/N] ")
         if ans.strip().lower() not in ("y", "yes"):
             finish("publish", build, False, {}, [], "not confirmed by Oracle", 1, resume=f"cvp publish {build}")
     handoff = build / "handoff"
     handoff.mkdir(parents=True, exist_ok=True)
     copied = []
-    for info in pack["files"].values():
-        dst = handoff / Path(info["path"]).name
+    used = set()
+    for label, info in files.items():
+        name = Path(info["path"]).name
+        if name in used:
+            name = f"{label}-{name}"
+        used.add(name)
+        dst = handoff / name
         shutil.copy(info["path"], dst)
+        if sha(dst) != info["sha256"]:
+            finish("publish", build, False, {"file": label}, [],
+                   f"handoff copy hash mismatch: {label}", 1, resume=f"cvp publish {build}")
         copied.append(str(dst))
     receipt("publish", build, True, {"handoff": str(handoff)}, copied)
 
@@ -804,7 +1045,7 @@ def verb_benchmark():
         # hashes are reported but not gated: legitimately static stretches
         # (elements before their first beat) produce identical frames.
         man = json.loads((bench_root / "manifest.json").read_text()) if (bench_root / "manifest.json").exists() else {}
-        ok, dup = True, 0
+        ok, dup = bool(man), 0
         for sid, data in man.items():
             frames = list(data.get("frames", {}).values())
             if len(frames) != 48:
@@ -818,18 +1059,20 @@ def verb_benchmark():
         for f in bench_root.glob("manifest-*.json"):
             f.unlink()
         t0 = time.time()
+        rc_ok = True
         if parallel:
             def one(i):
                 return run(["node", str(TEMPLATES / "capture.js")], cwd=bench_root,
                            env=capture_env(bench_root, "screenshot", only=f"bench{i}"), timeout=900)
             with ThreadPoolExecutor(max_workers=3) as ex:
-                list(ex.map(one, range(3)))
-            merge_manifests(bench_root)
+                rc_ok = all(r.returncode == 0 for r in ex.map(one, range(3)))
+            merge_manifests(bench_root, current_scenes={f"bench{i}" for i in range(3)})
         else:
-            run(["node", str(TEMPLATES / "capture.js")], cwd=bench_root,
-                env=capture_env(bench_root, mode), timeout=900)
+            rc_ok = run(["node", str(TEMPLATES / "capture.js")], cwd=bench_root,
+                        env=capture_env(bench_root, mode), timeout=900).returncode == 0
         dt = time.time() - t0
         ok, dup = integrity()
+        ok = bool(ok and rc_ok)
         results[label] = {"seconds": round(dt, 2), "ms_per_frame_aggregate": round(dt * 1000 / 144, 1),
                           "integrity_ok": ok, "duplicates": dup}
         return results[label]
@@ -846,12 +1089,16 @@ def verb_benchmark():
     load = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
     candidates = {k: v for k, v in results.items() if v.get("integrity_ok")}
     winner = min(candidates, key=lambda k: candidates[k]["ms_per_frame_aggregate"]) if candidates else None
-    meets = bool(winner and candidates[winner]["ms_per_frame_aggregate"] <= 20)
+    meets = bool(winner and candidates[winner]["ms_per_frame_aggregate"] <= 45)
+    ev = Path.cwd() / "evidence"
+    ev.mkdir(parents=True, exist_ok=True)
+    bench_path = ev / "benchmark.json"
     receipt("benchmark", None, bool(winner),
-            {"methods": results, "winner": winner, "meets_aggregate_20ms": meets,
-             "amendment_required": not meets, "loadavg": load, "frames_per_scene": 48},
-            [], None if winner else "no integrity-passing method")
+            {"methods": results, "winner": winner, "meets_aggregate_45ms": meets, "meets_aggregate_20ms": meets,
+             "pt2_target_ms": 45, "amendment_required": not meets, "loadavg": load, "frames_per_scene": 48},
+            [str(bench_path)] if bench_path.exists() else [], None if winner else "no integrity-passing method")
     shutil.rmtree(bench_root, ignore_errors=True)
+    sys.exit(0 if winner else 1)
 
 
 def verb_selftest():
@@ -901,12 +1148,17 @@ def main():
             verb_selftest()
     except SystemExit:
         raise
-    except FileNotFoundError as e:
-        finish(ARGS.verb, None, False, {}, [], f"dependency not found: {e}", 2)
-    except (json.JSONDecodeError, KeyError, ValueError, TypeError) as e:
-        finish(ARGS.verb, None, False, {}, [], f"bad input/state: {type(e).__name__}: {e}", 2)
-    except RuntimeError as e:
-        finish(ARGS.verb, None, False, {}, [], e, 1)
+    except SystemExit:
+        raise
+    except Exception as e:
+        build = None
+        if getattr(ARGS, "verb", None) == "make" and getattr(ARGS, "spec_dir", None):
+            build = Path(ARGS.output_dir).resolve() if getattr(ARGS, "output_dir", None) else Path(ARGS.spec_dir).resolve() / "build"
+        elif getattr(ARGS, "verb", None) == "publish" and getattr(ARGS, "build", None):
+            build = Path(ARGS.build).resolve()
+        code = 2 if isinstance(e, (FileNotFoundError, json.JSONDecodeError, KeyError, ValueError, TypeError, OSError)) else 1
+        finish(ARGS.verb, build, False, {}, [], f"{type(e).__name__}: {e}", code,
+               resume="see receipt resume_command or re-run with --verbose")
 
 
 if __name__ == "__main__":

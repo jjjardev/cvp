@@ -13,7 +13,7 @@
 - neurons: octopus neurons millions two thirds in arms comparable dog
 
 ## Script
-An octopus does not just grab its dinner. It tastes it. "A female carries about two thousand two hundred and forty suction cups" [V#1]. Those suckers taste and smell whatever they touch, so the animal can identify a hidden crab by touch alone. And the arms are not just sensors. "Scientists estimate an octopus has around five hundred million neurons, comparable to a dog" [V#1].
+Do octopuses taste with their arms? Yes, they do. A female giant Pacific octopus carries about two thousand two hundred and forty suction cups. Those suckers taste and smell whatever they touch. "A female carries about two thousand two hundred and forty suction cups along eight arms" [V#1]. Reach into a dark crevice, and the octopus can identify a hidden crab by touch alone. "Scientists estimate an octopus has around five hundred million neurons, comparable to a dog, and roughly two thirds of them are in the arms" [V#1]. That makes every arm a remote sensing finger [E]. Arms that taste. A brain that explores. That is the octopus.
 
 ## Source Links
-[#1] local://source.txt
+[#1] local://aaa-source.txt

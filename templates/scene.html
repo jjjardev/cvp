@@ -16,7 +16,9 @@ html,body{width:__WIDTH__px;height:__HEIGHT__px;overflow:hidden;background:#0412
 #bg{position:absolute;inset:0;background:radial-gradient(1100px 700px at 78% 18%,#0d3a5c 0,#062238 45%,#03101d 100%)}
 #glow{position:absolute;width:900px;height:900px;border-radius:50%;background:radial-gradient(circle,rgba(45,212,191,.20),transparent 65%)}
 .bubble{position:absolute;border-radius:50%;border:2px solid rgba(125,211,252,.35);background:rgba(125,211,252,.08)}
-#stage{position:absolute;inset:0;transform-origin:50% 55%}
+#stage{position:absolute;inset:0;transform-origin:50% 55%;z-index:1}
+#bubbles{z-index:0}
+.bignum{position:absolute;top:1%;right:2%;font-size:calc(__WIDTH__px * .23);font-weight:900;color:rgba(255,255,255,.07);line-height:1;z-index:0}
 .kicker{position:absolute;top:6%;left:5%;font-size:calc(__WIDTH__px * .0135);letter-spacing:.34em;color:var(--teal);font-weight:700}
 h1{font-size:calc(__WIDTH__px * .055);font-weight:900;line-height:1.04;letter-spacing:-.02em}
 h1 .hl{color:var(--accent)}
@@ -32,16 +34,16 @@ h1 .hl{color:var(--accent)}
 .word{display:inline-block}
 </style></head><body>
 <div id="bg"></div><div id="glow"></div>
-<div id="bubbles"></div>
+<div id="bubbles"></div><div class="bignum">__NUM__</div>
 <div id="stage">
   <div class="kicker" data-anim="0.2">__KICKER__</div>
-  <div style="position:absolute;left:5%;top:16%;width:62%">
+  <div id="contentcol" style="position:absolute;left:5%;top:16%;width:62%">
     <h1 data-kin="0.5">__HEADLINE__</h1>
     <div class="sub" data-anim="1.6">__SUB__</div>
     <div class="facts">
-      <div class="fact" data-anim="3.2">__FACT1__</div>
-      <div class="fact" data-anim="8.0">__FACT2__</div>
-      <div class="fact" data-anim="14.0">__FACT3__</div>
+      <div class="fact" data-anim-frac="0.22">__FACT1__</div>
+      <div class="fact" data-anim-frac="0.5">__FACT2__</div>
+      <div class="fact" data-anim-frac="0.78">__FACT3__</div>
     </div>
   </div>
   <div id="visual" style="position:absolute;right:6%;top:20%;width:26%"></div>
@@ -53,13 +55,16 @@ window.__frameTime = window.__frameTime || 0;
 var DUR = __DUR__ || 10;
 function ease(k){return 1-Math.pow(1-k,3)}
 function clamp(x){return Math.max(0,Math.min(1,x))}
-// build bubbles deterministically
+// visual slot reflow: empty slot -> content column goes full width
+var vis=document.getElementById('visual');
+if(vis && !vis.hasChildNodes()){ document.getElementById('contentcol').style.width='92%'; }
+// build bubbles deterministically (right lane + edges only)
 (function(){
   var host=document.getElementById('bubbles');
   for(var i=0;i<14;i++){
     var b=document.createElement('div'); b.className='bubble';
     var size=10+(i*7)%26;
-    b.style.left=(3+i*7)+'%'; b.style.bottom='-30px';
+    b.style.left=(i<3 ? (2+i*4) : 56+((i*13)%40))+'%'; b.style.bottom='-30px'; b.style.opacity='0.55';
     b.style.width=size+'px'; b.style.height=size+'px';
     b.dataset.period=String(7+(i%5)*1.7); b.dataset.phase=String((i*0.37)%1);
     host.appendChild(b);
@@ -98,9 +103,10 @@ window.__renderFrame = function(){
     var y=((t/period+phase)%1)*(__HEIGHT__+120);
     el.style.transform='translateY('+(-y).toFixed(1)+'px) translateX('+(Math.sin(t*0.9+i)*8).toFixed(1)+'px)';
   });
-  // generic timed reveals
-  document.querySelectorAll('[data-anim]').forEach(function(el){
-    var k=clamp((t-Number(el.dataset.anim))/0.7), e=ease(k);
+  // generic timed reveals (absolute seconds, or fraction of DUR)
+  document.querySelectorAll('[data-anim],[data-anim-frac]').forEach(function(el){
+    var delay = el.dataset.animFrac ? Number(el.dataset.animFrac)*DUR : Number(el.dataset.anim||0);
+    var k=clamp((t-delay)/0.7), e=ease(k);
     el.style.opacity=String(e);
     el.style.transform='translateY('+((1-e)*36).toFixed(2)+'px)';
   });

@@ -59,6 +59,8 @@ class Vault:
         row = self.db.execute("SELECT id FROM sources WHERE url=?", (url,)).fetchone()
         if row:
             sid = row["id"]
+            self.db.execute("UPDATE sources SET fetched_at=?, title=? WHERE id=?",
+                            (time.time(), title or "", sid))
             self.db.execute("DELETE FROM chunks WHERE source_id=?", (sid,))
         else:
             cur = self.db.execute("INSERT INTO sources(url,title,fetched_at) VALUES(?,?,?)",
@@ -71,14 +73,16 @@ class Vault:
         return sid
 
     def sources(self):
-        return self.db.execute("SELECT id,url,title FROM sources ORDER BY id").fetchall()
+        return self.db.execute("SELECT id,url,title,fetched_at FROM sources ORDER BY id").fetchall()
 
     def source_chunks(self, sid):
         return [r["text"] for r in self.db.execute(
             "SELECT text FROM chunks WHERE source_id=? ORDER BY id", (sid,))]
 
     def search(self, query, limit=10):
-        """FTS5 AND search. Returns hits with confidence + and_hit per hit."""
+        """FTS5 AND search with whole-word term matching (A10 fix).
+        Returns hits with and_hit per hit; confidence is set-relative:
+        high only for AND hits in the returned set."""
         terms = re.findall(r"[A-Za-z0-9']+", query)
         if not terms:
             return []
@@ -92,21 +96,27 @@ class Vault:
         except sqlite3.Error:
             rows = []
         hits = []
-        seen_src = set()
         for r in rows:
-            low = r["text"].lower()
-            and_hit = all(t.lower() in low for t in terms)
+            and_hit = all(re.search(r"\b" + re.escape(t) + r"\b", r["text"], re.I) for t in terms)
             hits.append({"chunk_id": r["id"], "source_id": r["source_id"], "url": r["url"],
                          "text": r["text"], "score": r["score"], "and_hit": and_hit,
-                         "confidence": "high" if and_hit else "low"})
-            seen_src.add(r["source_id"])
+                         "confidence": "low"})
+        top_and = [h for h in hits if h["and_hit"]]
+        if top_and:
+            # set-relative: best AND hit(s) get high, other AND hits medium
+            for h in top_and:
+                h["confidence"] = "high" if h is top_and[0] else "medium"
         return hits[:limit]
 
     def memory_saturated(self, query, min_sources):
-        """HoardCore memory-first gate: high hit that is also an AND hit,
-        across at least min_sources distinct sources."""
+        """HoardCore memory-first gate (A10/A11 fix): AND hits in at least
+        min_sources distinct, non-stale sources. Stale = fetched >90 days ago
+        (local:// sources exempt)."""
+        import time as _t
+        fresh = {r["id"] for r in self.sources()
+                 if r["url"].startswith("local://") or (_t.time() - (r["fetched_at"] or 0)) <= 90 * 86400}
         hits = self.search(query, limit=20)
-        strong = {h["source_id"] for h in hits if h["and_hit"] and h["confidence"] == "high"}
+        strong = {h["source_id"] for h in hits if h["and_hit"] and h["source_id"] in fresh}
         return len(strong) >= min_sources
 
     def stats(self):
@@ -235,32 +245,59 @@ def normalize(s):
     return re.sub(r"\s+", " ", s).strip().casefold()
 
 
-_TAG_RE = re.compile(r'"([^"\n]{24,})"\s*\[V#(\d+)\]')
+def _fold_quotes(s):
+    return (s.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
+             .replace("—", "-").replace("–", "-"))
 
 
-def audit_script(script_text, vault):
-    """Check every [V#N] tag: verbatim normalized quote in cited source's chunks,
-    source exists. Tags in markdown table rows fail. Returns dict."""
+def audit_script(script_text, vault, expected_urls=None):
+    """Check every [V#N] tag (A5/A6/A8 fix): the normalized quote must appear
+    verbatim (substring, whole quote) in the CITED source's chunks. Smart
+    quotes and multi-line quotes are folded/handled. Tags in table rows or on
+    lines already carrying [E]/[H] fail. expected_urls (spec Source Links,
+    in # order) must match the vault's source numbering for cited tags."""
+    folded = _fold_quotes(script_text)
     failures = []
     checked = 0
-    sources = {r["id"]: r for r in vault.sources()}
-    # source number = position in id order (1-based), per spec 2.6.2
     ordered = [r["id"] for r in vault.sources()]
     num_to_sid = {i + 1: sid for i, sid in enumerate(ordered)}
-    for line in script_text.splitlines():
-        for m in _TAG_RE.finditer(line):
-            checked += 1
-            quote, num = m.group(1), int(m.group(2))
-            if line.lstrip().startswith("|"):
-                failures.append({"quote": quote[:60], "tag": num, "reason": "tag in table row"})
+    urls_by_num = {i + 1: r["url"] for i, r in enumerate(vault.sources())}
+    # map match offset to its line for table-row / [E]-[H]-line detection
+    def line_of(pos):
+        ls = folded.rfind("\n", 0, pos)
+        le = folded.find("\n", pos)
+        return folded[ls+1: le if le >= 0 else len(folded)]
+    for m in re.finditer(r'"([^"]{24,}?)"\s*\[V#(\d+)\]', folded, re.S):
+        # reject quotes spanning a blank line (paragraph boundary)
+        if "\n\n" in m.group(1):
+            continue
+        checked += 1
+        quote, num = m.group(1), int(m.group(2))
+        line = line_of(m.start())
+        tag = f"[V#{num}]"
+        if line.lstrip().startswith("|"):
+            failures.append({"quote": quote[:60], "tag": num, "reason": "tag in table row"})
+            continue
+        pre = line[:line.rfind(tag)] if tag in line else ""
+        if "[E]" in pre or "[H]" in pre:
+            failures.append({"quote": quote[:60], "tag": num, "reason": "tag on [E]/[H] line"})
+            continue
+        sid = num_to_sid.get(num)
+        if sid is None:
+            failures.append({"quote": quote[:60], "tag": num, "reason": "unmapped source number"})
+            continue
+        if expected_urls:
+            exp = dict(expected_urls).get(num)
+            if exp and urls_by_num.get(num) != exp:
+                failures.append({"quote": quote[:60], "tag": num,
+                                 "reason": f"source mismatch: vault[{num}]={urls_by_num.get(num)} spec={exp}"})
                 continue
-            sid = num_to_sid.get(num)
-            if sid is None:
-                failures.append({"quote": quote[:60], "tag": num, "reason": "unmapped source number"})
-                continue
-            qn = normalize(quote)
-            if not any(qn in normalize(c) or normalize(c) in qn for c in vault.source_chunks(sid)):
-                failures.append({"quote": quote[:60], "tag": num, "reason": "quote not in cited source"})
+        qn = normalize(quote)
+        if len(qn) < 24:
+            failures.append({"quote": quote[:60], "tag": num, "reason": "quote too short after normalization"})
+            continue
+        if not any(qn in normalize(c) for c in vault.source_chunks(sid)):
+            failures.append({"quote": quote[:60], "tag": num, "reason": "quote not in cited source"})
     return {"ok": not failures, "checked": checked, "failures": failures}
 
 
@@ -284,8 +321,10 @@ def research_loop(vault, fronts, preset="standard", per_pass_timeout=120, discov
                 break
             q = status[name]["query"]
             for url in discover(q, limit=discover_limit):
+                if time.time() - t0 > per_pass_timeout:
+                    break
                 try:
-                    ingest_url(vault, url)
+                    ingest_url(vault, url, timeout=max(5, min(20, int(per_pass_timeout - (time.time() - t0)))))
                 except Exception:
                     continue
             hits = vault.search(q, limit=10)

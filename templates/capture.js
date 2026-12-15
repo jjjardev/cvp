@@ -38,6 +38,12 @@ function sceneTotal(name) {
 }
 
 function sha(buf) { return crypto.createHash("sha256").update(buf).digest("hex"); }
+function inputFingerprint(name) {
+  const h = crypto.createHash("sha256");
+  try { h.update(fs.readFileSync(path.join(HTML, name + ".html"))); } catch (e) { h.update("MISSING"); }
+  h.update(JSON.stringify({width: CFG.width, height: CFG.height, fps: CFG.fps, accent: CFG.accent || null, mode: MODE}));
+  return h.digest("hex");
+}
 function chromePath() {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
   for (const c of ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
@@ -119,7 +125,7 @@ async function captureScreencastAsset(browser, name, manifest) {
     const out = path.join(dir, file);
     const expected = manifest[name].frames[file];
     let buf = null;
-    if (!FORCE && expected && fs.existsSync(out)) {
+    if (!FORCE && manifest[name].input_sha === inputFingerprint(name) && expected && fs.existsSync(out)) {
       const cached = fs.readFileSync(out);
       if (sha(cached) === expected) buf = cached;
     }
@@ -144,6 +150,7 @@ async function captureScreencastAsset(browser, name, manifest) {
   }
   manifest[name].frames = hashes;
   manifest[name].frameCount = total;
+  manifest[name].input_sha = inputFingerprint(name);
   await page.close();
   console.log(`${name}: ${total} screencast frames`);
 }
@@ -170,7 +177,8 @@ async function captureAsset(browser, name, manifest) {
     const out = path.join(dir, file);
     const expected = manifest[name].frames[file];
     let buf = null;
-    if (!FORCE && expected && fs.existsSync(out)) {
+    const fpOK = manifest[name].input_sha === inputFingerprint(name);
+    if (!FORCE && fpOK && expected && fs.existsSync(out)) {
       const cached = fs.readFileSync(out);
       if (sha(cached) === expected) buf = cached; // valid cache: skip screenshot
     }
