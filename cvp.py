@@ -1138,6 +1138,13 @@ def verb_benchmark():
     sys.exit(0 if winner else 1)
 
 
+def _whisper_available():
+    import os as _os
+    venv_py = ROOT / ".venv-ingest" / "bin" / "python"
+    py = str(venv_py) if venv_py.exists() else sys.executable
+    return run([py, "-c", "import faster_whisper"], timeout=60).returncode == 0
+
+
 def verb_selftest():
     def runs(cmd):
         return run(cmd, timeout=60).returncode == 0
@@ -1157,8 +1164,11 @@ def verb_selftest():
                          for r in [ROOT, ROOT.parent, Path.cwd()]),
         "templates": all((TEMPLATES / n).exists() for n in ("scene.html", "capture.js", "assemble.js", "benchmark-scene.html")),
     }
-    ok = all(checks.values())
-    receipt("selftest", None, ok, checks, [], None if ok else "missing prerequisites in details")
+    # ingest whisper is optional (legacy pipeline flow works without it)
+    checks["ingest_whisper"] = _whisper_available()
+    ok = all(v for k, v in checks.items() if k != "ingest_whisper")
+    finish("selftest", None, ok, checks, [], None if ok else "missing prerequisites in details",
+           code=0 if ok else 1)
 
 
 def main():

@@ -1,0 +1,63 @@
+name: CVP CI
+
+on: [push, pull_request]
+concurrency:
+  group: cvp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ matrix.python-version }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm ci --ignore-scripts
+      - run: python3 -m pip install "Pillow>=9.0"
+      - name: Syntax checks
+        run: |
+          python3 -m py_compile cvp.py research.py bundleflow.py media.py media_worker.py
+          node --check templates/capture.js
+          node --check templates/assemble.js
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests
+
+  smoke:
+    # Hosted smoke: toolchain + capture benchmark (no Concat on GH runners;
+    # ingest_whisper is informational). Full make smoke is self-hosted/nightly.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: System deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          if curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
+             && sudo apt-get install -y -qq /tmp/chrome.deb; then echo chrome ok
+          else sudo apt-get install -y -qq chromium || sudo apt-get install -y -qq chromium-browser; fi
+          python3 -m pip install "Pillow>=9.0"
+          npm ci --ignore-scripts
+      - name: Selftest (concat_cli tolerated absent)
+        run: |
+          python3 cvp.py selftest > /tmp/selftest.json || true
+          python3 - <<'PY'
+          import json
+          d = json.load(open("/tmp/selftest.json"))["details"]
+          for k in ("python","node","ffmpeg","ffprobe","flite_filter","chrome","pillow","puppeteer","templates"):
+              assert d[k], f"selftest check failed: {k}: {d}"
+          print("hosted selftest OK; concat_cli =", d["concat_cli"], "ingest_whisper =", d.get("ingest_whisper"))
+          PY
+      - name: Capture benchmark
+        run: python3 cvp.py benchmark

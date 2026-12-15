@@ -6,7 +6,7 @@ HoardCore-pattern loop, audits script provenance, renders scenes, assembles
 with narration, and stops at a **preview pack you verify yourself**. No
 machine render-verification — you are the verifier (spec D3/D6).
 
-Built under TAM from the frozen spec in `spec/spec.md` (revision 3).
+Built under TAM from the frozen spec in `spec/spec.md` (revision 4).
 Salvages the best of the previous tool (scene design system, hybrid assemble +
 narration alignment, receipts, checkpoint/resume); driver and capture engine
 rewritten. Research patterns adapted from
@@ -19,6 +19,8 @@ dependency on its code.
 npm ci                      # puppeteer-core (pinned)
 pip install "Pillow>=9.0"
 python3 cvp.py selftest     # toolchain check
+sh scripts/make-universal-fixture.sh   # optional: regenerate the universal example's raw footage
+python3 -m venv .venv-ingest && .venv-ingest/bin/pip install faster-whisper   # optional: transcription for universal/raw flows (first run downloads the small model)
 python3 cvp.py make examples/tiny   # stops at the director checkpoint (storyboard approval)
 python3 cvp.py make examples/tiny --director-approved   # resume -> preview pack in examples/tiny/build/
 python3 cvp.py publish examples/tiny/build   # after YOU watch the pack; copies to handoff/
