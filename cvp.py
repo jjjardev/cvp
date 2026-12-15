@@ -562,17 +562,46 @@ def stage_audio_finish(build, cfg, master, spec_dir):
                 "duck_db": None, "music": str(music_cfg) if music_cfg else None,
                 "music_generated": music_generated, "silent": True}
         return True, None, info
+    meas_before = _loudnorm_measure(work)
+    # Dynamics first (trial-verified chain): gentle bus compression reduces
+    # crest so loudnorm can reach target without TP overshoot.
+    comp_path = build / "companded.wav"
+    _rc = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(work), "-af",
+               "acompressor=threshold=-18dB:ratio=8:attack=3:release=150:makeup=6",
+               "-vn", "-c:a", "pcm_s16le", str(comp_path)], timeout=900)
+    if _rc.returncode == 0 and comp_path.exists():
+        work = comp_path
     meas = _loudnorm_measure(work)
     if not meas:
         return False, "loudnorm measurement failed", {}
-    ln = (f"loudnorm=I={target}:TP=-1.0:LRA=11:measured_I={meas['input_i']}:measured_TP={meas['input_tp']}:"
+    # Two-pass loudnorm at TP=-3.0 (AAC overshoot headroom), then measured
+    # volume trims: gain = min(gain to hit integrated target, gain to TP ceiling).
+    # Verified on the universal demo master: -14.04 LUFS / -2.31 dBTP.
+    ln = (f"loudnorm=I={target}:TP=-3.0:LRA=11:measured_I={meas['input_i']}:measured_TP={meas['input_tp']}:"
           f"measured_LRA={meas['input_lra']}:measured_thresh={meas['input_thresh']}:offset={meas['target_offset']}:linear=true")
-    r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(work), "-af", ln,
-             "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", str(out)], timeout=1800)
+    if str(work).endswith(".wav"):
+        r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(master), "-i", str(work), "-map", "0:v", "-map", "1:a",
+                 "-af", ln, "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", str(out)], timeout=1800)
+    else:
+        r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(work), "-af", ln,
+                 "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", str(out)], timeout=1800)
     if r.returncode != 0:
         return False, (r.stderr or "")[-600:], {}
     after = _loudnorm_measure(out)
-    info = {"target_lufs": target, "measured_before": meas, "measured_after": after,
+    for _trim in range(2):
+        if not after:
+            break
+        gain = min(target - float(after["input_i"]), -1.3 - float(after["input_tp"]))
+        if abs(gain) < 0.05:
+            break
+        tmp_out = build / f"loudnorm-trim{_trim}.mp4"
+        r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(out), "-af", f"volume={gain:.2f}dB",
+                 "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", str(tmp_out)], timeout=1800)
+        if r.returncode != 0:
+            break
+        shutil.move(tmp_out, out)
+        after = _loudnorm_measure(out)
+    info = {"target_lufs": target, "measured_before": meas_before, "measured_after": after,
             "duck_db": applied_gain, "music_measured_i": music_meas_i,
             "music": str(music_cfg) if music_cfg else None, "music_generated": music_generated}
     return True, None, info
@@ -724,6 +753,14 @@ def container_checks(build, cfg, master):
 
 # ------------------------------------------------------------------ verbs
 def verb_make(spec_dir_a):
+    if (Path(spec_dir_a) / "bundle.json").exists():
+        import bundleflow
+        bundleflow.D.ARGS = ARGS  # bundleflow imports cvp as a sibling module; share parsed args
+        return bundleflow.verb_make_bundle(spec_dir_a)
+    return verb_make_legacy(spec_dir_a)
+
+
+def verb_make_legacy(spec_dir_a):
     spec_dir = Path(spec_dir_a).resolve()
     build = Path(ARGS.output_dir).resolve() if getattr(ARGS, "output_dir", None) else spec_dir / "build"
     build.mkdir(parents=True, exist_ok=True)

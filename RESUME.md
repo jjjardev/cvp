@@ -5,7 +5,7 @@ Read this first tomorrow. Everything below is on disk; nothing needs re-deriving
 ## Where things stand
 
 **New project (active):** `/home/jjjarder/Desktop/PROJECTS/JJJARDEV/cvp/`
-- Git: local commits only, **never pushed**. HEAD `53125fe` + fix round (see below).
+- Git: local commits only, **never pushed**. HEAD `42b8924` + universal build (see below).
   - `26cc2fa` feat: initial CVP from frozen spec rev2
   - `9b09d56` chore: ignore Concat sibling projects
   - `ecf369f` polish: motion template v2, default transitions, generated music bed
@@ -57,9 +57,11 @@ python3 cvp.py benchmark                     # ~1 min, receipt to stdout
 
 ## Stage state (TAM)
 
-Stage 2 (build) ✅ → Stage 3 (hiccup/MVP acceptance) ✅ demo accepted with
-directing feedback → rev3 frozen → Stage 4/5 swarms done (32 audit + 18 design
-findings) + fix round applied (audit CRITICALs: provenance bypass, stale-cache,
-vacuous gates, traversal, receipt contract; design: storyboard/thumbnail/
-chapters/docs) → **next: Oracle watches tiny demo, then either octopus
-re-render through new flow or Stage 7 target test on a new topic.**
+Stage 2 (build) ✅ → Stage 3 (hiccup/MVP acceptance) ✅ → rev3 frozen →
+Stage 4/5 swarms + fix round ✅ → 10-axis universal swarm + HoardCore web
+research → **rev4 FROZEN (D63-D76) + universal build ✅**: bundle.json flow,
+ingest (faster-whisper in .venv-ingest, media vault), EDL validate/execute
+(ffmpeg primary), RGBA alpha overlays baked, animatic director checkpoint,
+examples/universal demo make complete (accept all true, -14.23 LUFS).
+**Next: Oracle directs a real topic through the new flow (Stage 7), or
+Tier-2 roadmap items (neural TTS AU-01, sidechain AU-07, template packs).**

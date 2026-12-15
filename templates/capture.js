@@ -186,7 +186,8 @@ async function captureAsset(browser, name, manifest) {
     if (!buf) {
       for (let attempt = 0; attempt < 3; attempt++) {
         await pinTime(page, i / CFG.fps); // re-pin before EVERY attempt (never capture unpinned)
-        try { buf = await page.screenshot({ type: "png", captureBeyondViewport: false }); break; }
+        try { buf = await page.screenshot({ type: "png", captureBeyondViewport: false,
+          ...(process.env.CVP_RGBA === "1" ? { omitBackground: true } : {}) }); break; }
         catch (e) { if (attempt === 2) throw e; await new Promise(r => setTimeout(r, 80)); }
       }
       const tmp = out + ".tmp";

@@ -1,0 +1,127 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>02_outro</title>
+<!-- CVP motion scene template (v2). All motion is a pure function of
+     window.__frameTime (seconds) and 8 (scene duration, substituted by
+     the driver at seed time) — re-runs are frame-identical. Finite CSS
+     animations are pinned by capture; INFINITE CSS animations are banned
+     (references/determinism.md) — animate from __frameTime in JS instead.
+     Camera: .stage slowly zooms (Ken Burns) over the scene. Customize the
+     copy, palette tokens, and per-scene visual slots for each video. -->
+<style>
+:root{--accent:#ff7a59;--teal:#2dd4bf;--ink:#f2f7fb;--muted:#9fc3d8;}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:720px;overflow:hidden;background:#04121f;color:var(--ink);
+  font-family:"Inter","Lato","DejaVu Sans",sans-serif}
+#bg{position:absolute;inset:0;background:radial-gradient(1100px 700px at 78% 18%,#0d3a5c 0,#062238 45%,#03101d 100%)}
+#glow{position:absolute;width:900px;height:900px;border-radius:50%;background:radial-gradient(circle,rgba(45,212,191,.20),transparent 65%)}
+.bubble{position:absolute;border-radius:50%;border:2px solid rgba(125,211,252,.35);background:rgba(125,211,252,.08)}
+#stage{position:absolute;inset:0;transform-origin:50% 55%}
+.kicker{position:absolute;top:6%;left:5%;font-size:calc(1280px * .0135);letter-spacing:.34em;color:var(--teal);font-weight:700}
+h1{font-size:calc(1280px * .055);font-weight:900;line-height:1.04;letter-spacing:-.02em}
+h1 .hl{color:var(--accent)}
+.sub{margin-top:calc(1280px * .016);font-size:calc(1280px * .021);color:var(--muted);line-height:1.45}
+.facts{margin-top:calc(1280px * .028);display:flex;flex-direction:column;gap:calc(1280px * .013)}
+.fact{font-size:calc(1280px * .020);line-height:1.4;background:rgba(255,255,255,.06);border-left:6px solid var(--accent);border-radius:10px;padding:calc(1280px * .013) calc(1280px * .016);width:calc(1280px * .55)}
+.fact b{color:#fff}
+.stat{font-size:calc(1280px * .05);font-weight:900;color:var(--accent)}
+.bar{height:calc(1280px * .014);border-radius:8px;background:rgba(255,255,255,.12);overflow:hidden}
+.bar > div{height:100%;width:0%;background:linear-gradient(90deg,var(--teal),var(--accent))}
+.foot{position:absolute;left:5%;right:5%;bottom:4.5%;font-size:calc(1280px * .012);letter-spacing:.22em;color:var(--muted)}
+#progress{position:absolute;left:0;bottom:0;height:6px;background:linear-gradient(90deg,var(--teal),var(--accent));width:0%}
+.word{display:inline-block}
+</style></head><body>
+<div id="bg"></div><div id="glow"></div>
+<div id="bubbles"></div>
+<div id="stage">
+  <div class="kicker" data-anim="0.2">THAT'S THE OCTOPUS</div>
+  <div style="position:absolute;left:5%;top:16%;width:62%">
+    <h1 data-kin="0.5">Arms that taste.<br><span class='hl'>A brain that explores.</span></h1>
+    <div class="sub" data-anim="1.6">Which fact amazed you most?</div>
+    <div class="facts">
+      <div class="fact" data-anim="3.2"><b>Tasting arms</b> &mdash; 2,240 suckers</div>
+      <div class="fact" data-anim="8.0"><b>Exploring brain</b> &mdash; 500M neurons</div>
+      <div class="fact" data-anim="14.0"></div>
+    </div>
+  </div>
+  <div id="visual" style="position:absolute;right:6%;top:20%;width:26%"></div>
+</div>
+<div class="foot">02 OUTRO</div>
+<div id="progress"></div>
+<script>
+window.__frameTime = window.__frameTime || 0;
+var DUR = 8 || 10;
+function ease(k){return 1-Math.pow(1-k,3)}
+function clamp(x){return Math.max(0,Math.min(1,x))}
+// build bubbles deterministically
+(function(){
+  var host=document.getElementById('bubbles');
+  for(var i=0;i<14;i++){
+    var b=document.createElement('div'); b.className='bubble';
+    var size=10+(i*7)%26;
+    b.style.left=(3+i*7)+'%'; b.style.bottom='-30px';
+    b.style.width=size+'px'; b.style.height=size+'px';
+    b.dataset.period=String(7+(i%5)*1.7); b.dataset.phase=String((i*0.37)%1);
+    host.appendChild(b);
+  }
+  // kinetic headline: wrap each WORD in text nodes (tags preserved)
+  document.querySelectorAll('[data-kin]').forEach(function(el){
+    var counter={i:0}; var base=Number(el.dataset.kin||0);
+    function wrap(node){
+      Array.prototype.slice.call(node.childNodes).forEach(function(child){
+        if(child.nodeType===3){
+          var frag=document.createDocumentFragment();
+          child.textContent.split(/(\s+)/).forEach(function(p){
+            if(!p) return;
+            if(/\s/.test(p)){ frag.appendChild(document.createTextNode(p)); }
+            else { var s=document.createElement('span'); s.className='word'; s.dataset.word=(base+counter.i*0.14).toFixed(2); s.textContent=p; counter.i++; frag.appendChild(s); }
+          });
+          node.replaceChild(frag,child);
+        } else if(child.nodeType===1){ wrap(child); }
+      });
+    }
+    wrap(el);
+  });
+})();
+window.__renderFrame = function(){
+  var t = window.__frameTime;
+  // Ken Burns: gentle 1.00 -> 1.07 zoom over the scene
+  var zk = ease(clamp(t/Math.max(1,DUR)));
+  document.getElementById('stage').style.transform = 'scale('+(1+zk*0.07).toFixed(4)+')';
+  // ambient glow drift
+  var g=document.getElementById('glow');
+  g.style.left=(1280*0.55 + Math.sin(t*0.5)*40)+'px';
+  g.style.top=(-200 + Math.cos(t*0.4)*30)+'px';
+  // bubbles rise (loop-safe)
+  document.querySelectorAll('.bubble').forEach(function(el,i){
+    var period=Number(el.dataset.period||9), phase=Number(el.dataset.phase||0);
+    var y=((t/period+phase)%1)*(720+120);
+    el.style.transform='translateY('+(-y).toFixed(1)+'px) translateX('+(Math.sin(t*0.9+i)*8).toFixed(1)+'px)';
+  });
+  // generic timed reveals
+  document.querySelectorAll('[data-anim]').forEach(function(el){
+    var k=clamp((t-Number(el.dataset.anim))/0.7), e=ease(k);
+    el.style.opacity=String(e);
+    el.style.transform='translateY('+((1-e)*36).toFixed(2)+'px)';
+  });
+  // kinetic words
+  document.querySelectorAll('[data-word]').forEach(function(el){
+    var k=clamp((t-Number(el.dataset.word))/0.45), e=ease(k);
+    el.style.opacity=String(e);
+    el.style.transform='translateY('+((1-e)*26).toFixed(2)+'px)';
+  });
+  // counters
+  document.querySelectorAll('[data-count]').forEach(function(el){
+    var target=Number(el.dataset.count||0), delay=Number(el.dataset.delay||0), sec=Number(el.dataset.seconds||2);
+    el.textContent=String(Math.round(target*ease(clamp((t-delay)/sec)))).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+  });
+  // bars
+  document.querySelectorAll('.bar > div').forEach(function(el){
+    var delay=Number(el.dataset.delay||0), sec=Number(el.dataset.seconds||2), pct=Number(el.dataset.pct||100);
+    el.style.width=(pct*ease(clamp((t-delay)/sec))).toFixed(1)+'%';
+  });
+  // progress bar
+  document.getElementById('progress').style.width=(clamp(t/Math.max(1,DUR))*100).toFixed(2)+'%';
+};
+window.addEventListener('load',window.__renderFrame);
+</script></body></html>

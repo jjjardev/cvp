@@ -1,0 +1,215 @@
+{
+  "model": "small",
+  "language": null,
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 7.22,
+      "text": "The octopus tastes with its arms. A female caries about 2240 suction cups along eight arms."
+    },
+    {
+      "start": 7.52,
+      "end": 11.38,
+      "text": "Those suckers taste and smell whatever they touch, breach into a dark crevice,"
+    },
+    {
+      "start": 11.52,
+      "end": 13.92,
+      "text": "and the octopus can identify a hidden crab by"
+    }
+  ],
+  "words": [
+    {
+      "word": "The",
+      "start": 0.0,
+      "end": 0.3
+    },
+    {
+      "word": "octopus",
+      "start": 0.3,
+      "end": 0.68
+    },
+    {
+      "word": "tastes",
+      "start": 0.68,
+      "end": 1.2
+    },
+    {
+      "word": "with",
+      "start": 1.2,
+      "end": 1.56
+    },
+    {
+      "word": "its",
+      "start": 1.56,
+      "end": 1.72
+    },
+    {
+      "word": "arms.",
+      "start": 1.72,
+      "end": 2.12
+    },
+    {
+      "word": "A",
+      "start": 2.4,
+      "end": 2.46
+    },
+    {
+      "word": "female",
+      "start": 2.46,
+      "end": 2.7
+    },
+    {
+      "word": "caries",
+      "start": 2.7,
+      "end": 3.36
+    },
+    {
+      "word": "about",
+      "start": 3.36,
+      "end": 3.58
+    },
+    {
+      "word": "2240",
+      "start": 3.58,
+      "end": 5.22
+    },
+    {
+      "word": "suction",
+      "start": 5.22,
+      "end": 5.82
+    },
+    {
+      "word": "cups",
+      "start": 5.82,
+      "end": 6.12
+    },
+    {
+      "word": "along",
+      "start": 6.12,
+      "end": 6.52
+    },
+    {
+      "word": "eight",
+      "start": 6.52,
+      "end": 6.84
+    },
+    {
+      "word": "arms.",
+      "start": 6.84,
+      "end": 7.22
+    },
+    {
+      "word": "Those",
+      "start": 7.52,
+      "end": 7.66
+    },
+    {
+      "word": "suckers",
+      "start": 7.66,
+      "end": 8.12
+    },
+    {
+      "word": "taste",
+      "start": 8.12,
+      "end": 8.42
+    },
+    {
+      "word": "and",
+      "start": 8.42,
+      "end": 8.68
+    },
+    {
+      "word": "smell",
+      "start": 8.68,
+      "end": 8.9
+    },
+    {
+      "word": "whatever",
+      "start": 8.9,
+      "end": 9.26
+    },
+    {
+      "word": "they",
+      "start": 9.26,
+      "end": 9.56
+    },
+    {
+      "word": "touch,",
+      "start": 9.56,
+      "end": 9.86
+    },
+    {
+      "word": "breach",
+      "start": 10.0,
+      "end": 10.16
+    },
+    {
+      "word": "into",
+      "start": 10.16,
+      "end": 10.52
+    },
+    {
+      "word": "a",
+      "start": 10.52,
+      "end": 10.7
+    },
+    {
+      "word": "dark",
+      "start": 10.7,
+      "end": 10.96
+    },
+    {
+      "word": "crevice,",
+      "start": 10.96,
+      "end": 11.38
+    },
+    {
+      "word": "and",
+      "start": 11.52,
+      "end": 11.64
+    },
+    {
+      "word": "the",
+      "start": 11.64,
+      "end": 11.8
+    },
+    {
+      "word": "octopus",
+      "start": 11.8,
+      "end": 12.24
+    },
+    {
+      "word": "can",
+      "start": 12.24,
+      "end": 12.6
+    },
+    {
+      "word": "identify",
+      "start": 12.6,
+      "end": 13.06
+    },
+    {
+      "word": "a",
+      "start": 13.06,
+      "end": 13.38
+    },
+    {
+      "word": "hidden",
+      "start": 13.38,
+      "end": 13.5
+    },
+    {
+      "word": "crab",
+      "start": 13.5,
+      "end": 13.78
+    },
+    {
+      "word": "by",
+      "start": 13.78,
+      "end": 13.92
+    }
+  ],
+  "elapsed_s": 12.56,
+  "rtf": 0.902
+}

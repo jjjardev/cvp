@@ -18,3 +18,5 @@ research/vaults/
 
 # Concat sibling projects (regenerable)
 **/*-project/
+
+.venv-ingest/

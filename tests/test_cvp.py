@@ -127,3 +127,26 @@ class DirectorBrief(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BundleAndEdl(unittest.TestCase):
+    def test_bundle_unknown_key_rejected(self):
+        import bundleflow
+        errs = bundleflow.validate_bundle(
+            {"schema_version": 2, "id": "x", "title": "T", "bogus": 1,
+             "catalog": [], "timeline": []}, ROOT / "examples" / "tiny")
+        self.assertTrue(any("unknown" in e for e in errs))
+
+    def test_edl_bounds(self):
+        import bundleflow
+        manifest = {"iv": {"probe": {"duration_s": 14.0}}}
+        bundle = {"fps": 24}
+        edl = {"segments": [{"segId": "a", "kind": "raw", "ref": "iv",
+                             "source_in": 12.0, "source_out": 20.0, "speed": 1}],
+               "overlays": []}
+        errs, _ = bundleflow.edl_validate(edl, manifest, bundle)
+        self.assertTrue(any("outside" in e for e in errs))
+
+    def test_brief_empty_value_missing(self):
+        txt = "## Director brief\n- Audience:\n- Tone: x\n- Pacing: y\n- Visual: z\n- Narration: w\n- Thumbnail: v\n"
+        self.assertIn("audience", cvp.director_brief_missing(txt))

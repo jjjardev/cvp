@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:720px;overflow:hidden;background:transparent;font-family:"Inter","Lato","DejaVu Sans",sans-serif}
+#card{position:absolute;right:70px;bottom:90px;width:360px;background:rgba(4,18,31,.88);border-left:8px solid #ff7a59;border-radius:14px;padding:22px 26px;color:#f2f7fb}
+#num{font-size:64px;font-weight:900;color:#ff7a59;line-height:1}
+#lab{font-size:19px;letter-spacing:.24em;color:#9fc3d8;margin-top:4px}
+</style></head><body>
+<div id="card"><div id="num">0</div><div id="lab">SUCTION CUPS — TASTE + SMELL</div></div>
+<script>
+window.__frameTime=window.__frameTime||0;
+function ease(k){return 1-Math.pow(1-k,3)}function clamp(x){return Math.max(0,Math.min(1,x))}
+window.__renderFrame=function(){var t=window.__frameTime;
+var k=ease(clamp((t-0.3)/0.7));
+var c=document.getElementById('card');c.style.opacity=String(k);c.style.transform='translateY('+((1-k)*30).toFixed(1)+'px)';
+var n=Math.round(2240*ease(clamp((t-0.6)/2.2)));
+document.getElementById('num').textContent=String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',');};
+window.addEventListener('load',window.__renderFrame);
+</script></body></html>

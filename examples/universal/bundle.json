@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "id": "universal-demo",
+  "title": "Octopus Tasting Arms — Universal Demo",
+  "width": 1280, "height": 720, "fps": 24, "output": "universal-demo.mp4",
+  "brief": {
+    "audience": "curious adults who enjoy animal facts",
+    "tone": "bright, wonder-filled, concise",
+    "pacing": {"target_segment_s": 8},
+    "style": {"palette": {"bg": "#04121f", "accent": "#ff7a59", "teal": "#2dd4bf"}, "font": "Inter"},
+    "narration_direction": "default flite voice",
+    "music_direction": "generated pad under narration",
+    "thumbnail_concept": "title text over the fact scene at its first revealed beat",
+    "language": "en"
+  },
+  "catalog": [
+    {"id": "interview", "file": "assets/raw/interview.mp4", "role": "interview", "priority": 1, "transcript": null, "license": "generated-fixture"}
+  ],
+  "timeline": [
+    {"segment": "intro", "kind": "generated", "ref": "00_intro", "seconds": 6},
+    {"segment": "interview", "kind": "raw", "ref": "interview", "trim_start_s": 1.0, "trim_end_s": 9.0},
+    {"segment": "outro", "kind": "generated", "ref": "02_outro", "seconds": 6}
+  ],
+  "overlays": [
+    {"id": "stat", "kind": "stat_card", "segment": "interview", "at_s": 1.0, "duration_s": 4.0, "alpha": true, "html": "overlays/stat.html", "data": {"value": 2240, "label": "suction cups"}}
+  ],
+  "audio": {
+    "narration": {"mode": "tts", "per_segment": []},
+    "music": null,
+    "target_lufs": -14
+  },
+  "edit": {"intent": "generated intro, raw interview trimmed to the facts, generated outro; stat overlay over raw", "target_duration_s": 22},
+  "research": {"mode": "grounded", "fronts": [{"id": "arms", "front": "giant Pacific octopus suction cups taste smell arms", "segment": "interview"}]},
+  "deliverables": {"thumbnail": "thumbnail.png", "metadata": "metadata.md", "required": true}
+}
