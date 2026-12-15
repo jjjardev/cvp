@@ -3,9 +3,9 @@
 Project: CVP (NEW project; salvage-only from concat-video-pipeline)
 Started: 2026-12-10
 Skill version: 0.6.13
-Completeness history: Round 0 (seed): n/a; Round 1: 85%; Round 2: 100%; Round 3 (swarm review): 100%; Round 4 (directing amendment): 100%
+Completeness history: Round 0 (seed): n/a; Round 1: 85%; Round 2: 100%; Round 3 (swarm review): 100%; Round 4 (directing amendment): 100%; Round 5 (universal amendment): 100%
 Status: FROZEN
-Decisions: 62 total, 0 OPEN
+Decisions: 76 total, 0 OPEN
 
 ## Setup / seed
 
@@ -83,3 +83,20 @@ Decisions: 62 total, 0 OPEN
 - D60 [DECIDED] Storyboard plan: per-scene visual, beats, and duration presented at the checkpoint, derived from outline/script/config — source: Oracle Round-4 answer
 - D61 [DECIDED] Approval binding: resume requires --director-approved with input hash matching the presented plan; spec/script/config changes after presentation force re-presentation — source: review loop, round 4
 - D62 [DECIDED] PT-2 amendment (D47 process): aggregate capture target revised ≤20ms/frame → ≤45ms/frame, based on benchmark receipt 2026-12-10 (parallel screenshots 39.9ms/frame aggregate, integrity-passing; screencast rejected on real-scene evidence) — source: benchmark receipt + Oracle resume direction, round 4
+
+## Round 5 (universal system amendment)
+
+- D63 [DECIDED] Primary render engine: ffmpeg EDL renderer behind a render(input,ctx) adapter; Concat retained as optional interactive/preview adapter only — source: Oracle Round-5 answer
+- D64 [DECIDED] Alpha overlay path v1: RGBA PNG-sequence capture (omitBackground) baked onto raw segments via ffmpeg overlay; VP9-alpha WebM and Concat-native alpha deferred as gated spikes — source: Oracle Round-5 answer
+- D65 [DECIDED] Transcription: faster-whisper int8 (small default, model pinned in receipts) in the ingest stage — source: Oracle Round-5 answer
+- D66 [DECIDED] Proceed by drafting spec revision 4 (universal system) before building — source: Oracle Round-5 answer
+- D67 [DELEGATED] Bundle schema: bundle.json (schema_version 2) is the single machine-readable render contract (brief/catalog/timeline/overlays/audio/deliverables); pipeline.json becomes a derived projection; strict unknown-key rejection; defaults cascade profile<brief<segment<asset — roadmap Uni1 adopted; source: review loop, round 5
+- D68 [DELEGATED] Ingest stage: deep-probe manifest, faster-whisper transcription with word timestamps, scene/silence detection, proxies, separate media vault, select ranking per spec section — roadmap Uni2 adopted; source: review loop, round 5
+- D69 [DELEGATED] EDL: agent-authored versioned edl.json (segments with source in/out, speed, layout, overlays, audio, transitions), deterministic executor, validate + post-build reconciliation gates, director approves EDL hash — roadmap Uni3 adopted; source: review loop, round 5
+- D70 [DELEGATED] HTML asset system: typed assets (lower-third/title/stat/chart/diagram/end-card) with validated data bindings, transcript-cue sync, alpha capture gates, fallback policy (bake default) — roadmap Uni4 adopted; source: review loop, round 5
+- D71 [DELEGATED] Render pipeline: streaming frame pipe + scene-parallel workers + optional VAAPI encode, fingerprint-keyed cache, benchmark hash-sequence integrity — roadmap Uni5 adopted; source: review loop, round 5
+- D72 [DELEGATED] Audio intelligence: per-clip cleanup derivatives, measured-relative gain + sidechain ducking option, sentence-level synth timing feeding captions, single timeline source for chapters — roadmap Uni7 adopted; source: review loop, round 5
+- D73 [DELEGATED] Research depth: SSRF validator on direct legs, optional FlareSolverr terminal leg (env endpoint), independent-text dedup counting, tension detection, source quality tiers — roadmap Uni8 adopted as patterns; source: review loop, round 5
+- D74 [DELEGATED] Director UX: animatic checkpoint (cheap EDL preview) before full render, per-scene verdicts with anchored comments, preview review sheet in pack — roadmap Uni9 adopted; source: review loop, round 5
+- D75 [DELEGATED] Quality/CI: EDL integrity checks inside accept (frame counts, cut boundaries), golden-frame perceptual tests in CI only, tiered CI (unit hosted / smoke hosted / full self-hosted) — roadmap Uni10 adopted; source: review loop, round 5
+- D76 [DELEGATED] Packaging fixes adopted from Uni10/PKG: segment-relative thumbnail with short text rule, chapter labels from segment titles with <10s merge, description template with titled sources, caption cue limits (≤42 chars/line, ≤2 lines, ≤7s) — source: review loop, round 5
