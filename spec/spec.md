@@ -4,7 +4,7 @@
 |---|---|
 | Artifact | CVP: a universal, spec-driven video maker for AI agents — complete spec + raw footage in, finished YouTube video out, HTML/CSS/JS assets authored by the driver |
 | Date | 2026-12-14 |
-| Status | DRAFT (revision 4) |
+| Status | FROZEN (revision 4) |
 | Decisions | 76 (D1 to D76), 0 OPEN |
 | Completeness at draft | 100% |
 | Skill version | 0.6.13 |
